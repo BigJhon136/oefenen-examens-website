@@ -473,24 +473,29 @@ gListBox=el("div","glist");gListBox.hidden=true;
 chatMsgs=el("div","chatmsgs");
 chatErr=el("div","warn","");chatErr.hidden=true;
 chatPhotoPrev=el("div","photoprev");chatPhotoPrev.hidden=true;chatPhotoImg=el("img","");chatPhotoImg.alt="Je foto";var photoX=el("button","btn ghost","×");photoX.setAttribute("aria-label","Foto weghalen");photoX.onclick=clearPhoto;chatPhotoPrev.appendChild(chatPhotoImg);chatPhotoPrev.appendChild(photoX);
+var camChoice=el("div","campanel camchoose");camChoice.hidden=true;
+camChoice.appendChild(el("div","hint","Wil je een foto maken of een foto uploaden?"));
+var choiceRow=el("div","chatrow");var makeBtn=el("button","btn","Foto maken");makeBtn.type="button";var uploadBtn=el("button","btn ghost","Foto uploaden");uploadBtn.type="button";var choiceX=el("button","btn ghost","×");choiceX.type="button";choiceX.setAttribute("aria-label","Sluiten");choiceRow.appendChild(makeBtn);choiceRow.appendChild(uploadBtn);choiceRow.appendChild(choiceX);camChoice.appendChild(choiceRow);
 var camPanel=el("div","campanel");camPanel.hidden=true;
 var camVideo=document.createElement("video");camVideo.autoplay=true;camVideo.muted=true;camVideo.playsInline=true;camVideo.setAttribute("playsinline","");
 var camMsg=el("div","warn","");camMsg.hidden=true;
-var camRow=el("div","chatrow");var shotBtn=el("button","btn","Maak selfie");shotBtn.type="button";var pickBtn=el("button","btn ghost","Bestand kiezen");pickBtn.type="button";var camStopBtn=el("button","btn ghost","×");camStopBtn.type="button";camStopBtn.setAttribute("aria-label","Camera sluiten");camRow.appendChild(shotBtn);camRow.appendChild(pickBtn);camRow.appendChild(camStopBtn);
+var camRow=el("div","chatrow");var shotBtn=el("button","btn","Maak selfie");shotBtn.type="button";var camStopBtn=el("button","btn ghost","×");camStopBtn.type="button";camStopBtn.setAttribute("aria-label","Camera sluiten");camRow.appendChild(shotBtn);camRow.appendChild(camStopBtn);
 camPanel.appendChild(camVideo);camPanel.appendChild(camMsg);camPanel.appendChild(camRow);
 var sendRow=el("div","chatrow");var camBtn=el("button","btn ghost","📷");camBtn.type="button";camBtn.setAttribute("aria-label","Foto maken of sturen");camBtn.title="Foto maken of sturen";var fileInp=el("input","hide");fileInp.type="file";fileInp.accept="image/*";
 chatInput=el("input","inp");chatInput.placeholder="Typ een bericht";chatInput.maxLength=500;chatInput.setAttribute("aria-label","Bericht");chatSendB=el("button","btn","Stuur");sendRow.appendChild(camBtn);sendRow.appendChild(fileInp);sendRow.appendChild(chatInput);sendRow.appendChild(chatSendB);
 gListBtn.onclick=function(){if(!chatG)return;gListBox.hidden=!gListBox.hidden;if(!gListBox.hidden)renderMembers()};
-camBtn.onclick=function(){openCam()};
+camBtn.onclick=function(){openChoice()};
+makeBtn.onclick=function(){camChoice.hidden=true;openCam()};
+uploadBtn.onclick=function(){camChoice.hidden=true;fileInp.click()};
+choiceX.onclick=function(){camChoice.hidden=true};
 shotBtn.onclick=function(){takeShot()};
-pickBtn.onclick=function(){fileInp.click()};
 camStopBtn.onclick=function(){stopCam()};
 fileInp.onchange=function(){var f=fileInp.files&&fileInp.files[0];if(!f)return;fileInp.value="";shrinkImage(f,setPhoto)};
 chatAddRow=el("div","chatrow");chatAddRow.hidden=true;
 chatAddInp=el("input","inp");chatAddInp.placeholder="Iemand toevoegen";chatAddInp.maxLength=20;chatAddInp.setAttribute("aria-label","Iemand toevoegen aan de groep");
 chatAddBtn=el("button","btn","+");
 chatAddRow.appendChild(chatAddInp);chatAddRow.appendChild(chatAddBtn);
-chatView.appendChild(chatHeadEl);chatView.appendChild(camPanel);chatView.appendChild(gListBox);chatView.appendChild(chatAddRow);chatView.appendChild(chatMsgs);chatView.appendChild(chatErr);chatView.appendChild(chatPhotoPrev);chatView.appendChild(sendRow);
+chatView.appendChild(chatHeadEl);chatView.appendChild(camChoice);chatView.appendChild(camPanel);chatView.appendChild(gListBox);chatView.appendChild(chatAddRow);chatView.appendChild(chatMsgs);chatView.appendChild(chatErr);chatView.appendChild(chatPhotoPrev);chatView.appendChild(sendRow);
 chatNewView=el("div","");chatNewView.hidden=true;
 var nh=el("div","chathead");var nback=el("button","btn ghost","←");nh.appendChild(nback);nh.appendChild(el("b","","Nieuwe groep"));
 gname=el("input","inp");gname.placeholder="Naam van de groep (mag leeg blijven)";gname.maxLength=30;gname.setAttribute("aria-label","Naam van de groep");
@@ -567,14 +572,15 @@ gListBox.innerHTML="";
 if(!gMemberData.length){gListBox.appendChild(el("div","hint","Geen leden gevonden."));return}
 gMemberData.forEach(function(m){var row=el("div","gitem");row.appendChild(el("span","",m.name));if(user&&m.name===user)row.appendChild(el("span","me","jij"));gListBox.appendChild(row)})}
 var camStream=null,camTimer=null;
-function stopCam(){if(camTimer){clearTimeout(camTimer);camTimer=null}if(camStream){camStream.getTracks().forEach(function(t){try{t.stop()}catch(e){}});camStream=null}if(camVideo)camVideo.srcObject=null;if(camPanel)camPanel.hidden=true}
+function stopCam(){if(camTimer){clearTimeout(camTimer);camTimer=null}if(camStream){camStream.getTracks().forEach(function(t){try{t.stop()}catch(e){}});camStream=null}if(camVideo)camVideo.srcObject=null;if(camPanel)camPanel.hidden=true;if(camChoice)camChoice.hidden=true}
 function camEncode(cv){var qs=[0.75,0.6,0.45];var i=0;var out=cv.toDataURL("image/jpeg",qs[0]);while(out.length>380000&&i<qs.length-1){i++;out=cv.toDataURL("image/jpeg",qs[i])}return out.length<=380000?out:null}
 function setPhoto(data){if(!data){chatErr.textContent="De foto is te groot. Kies een kleinere foto.";chatErr.hidden=false;return}chatPhoto=data;chatPhotoImg.src=data;chatPhotoPrev.hidden=false;chatErr.hidden=true;stopCam();chatInput.focus()}
+function openChoice(){if(!camChoice)return;if(!camChoice.hidden){camChoice.hidden=true;return}stopCam();camChoice.hidden=false;if(gListBox)gListBox.hidden=true}
 function camReady(s){camStream=s;camVideo.srcObject=s;var p=camVideo.play();if(p&&p.catch)p.catch(function(){});shotBtn.disabled=false;camMsg.hidden=true;if(camTimer){clearTimeout(camTimer);camTimer=null}}
 function camFail(msg){shotBtn.disabled=true;camMsg.textContent=msg;camMsg.hidden=false;if(camTimer){clearTimeout(camTimer);camTimer=null}}
 function openCam(){
 if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){camPanel.hidden=false;camFail("Deze browser kan geen camera gebruiken. Klik op Bestand kiezen.");return}
-camPanel.hidden=false;camMsg.hidden=true;shotBtn.disabled=true;if(gListBox)gListBox.hidden=true;
+camChoice.hidden=true;camPanel.hidden=false;camMsg.hidden=true;shotBtn.disabled=true;if(gListBox)gListBox.hidden=true;
 if(camStream){shotBtn.disabled=false;return}
 camTimer=setTimeout(function(){if(!camStream){camMsg.textContent="De camera wacht op toestemming. Klik op Toestaan in de melding van je browser.";camMsg.hidden=false}},8000);
 var md=navigator.mediaDevices;
@@ -598,7 +604,7 @@ if(c==="fail"||c===null)return im;
 photoCache[id]=null;
 fetch("/api/social/photo?id="+encodeURIComponent(id),{headers:{Authorization:"Bearer "+chatToken()}}).then(function(r){if(!r.ok)throw new Error("x");return r.blob()}).then(function(b){var u=URL.createObjectURL(b);photoCache[id]=u;im.src=u}).catch(function(){photoCache[id]="fail"});
 return im}
-function chatWith(f){chatSel=f;chatG=null;chatList.hidden=true;chatNewView.hidden=true;chatView.hidden=false;chatAddRow.hidden=true;chatWho.textContent=f.name;chatMsgs.innerHTML="";chatErr.hidden=true;chatInput.value="";clearPhoto();stopCam();gListBtn.hidden=true;gListBox.hidden=true;gMemberData=[];chatLoad();setTimeout(function(){chatInput.focus()},0)}
+function chatWith(f){chatSel=f;chatG=null;chatList.hidden=true;chatNewView.hidden=true;chatView.hidden=false;chatAddRow.hidden=true;chatWho.textContent=f.name;chatMsgs.innerHTML="";chatErr.hidden=true;chatInput.value="";clearPhoto();stopCam();gListBtn.hidden=true;gListBox.hidden=true;gMemberData=[];if(camChoice)camChoice.hidden=true;chatLoad();setTimeout(function(){chatInput.focus()},0)}
 function chatNewGroup(){
 if(!chatP.hidden&&!chatNewView.hidden){chatClose();return}
 chatP.hidden=false;chatB.setAttribute("aria-expanded","true");
@@ -606,7 +612,7 @@ chatSel=null;chatG=null;chatList.hidden=true;chatView.hidden=true;chatAddRow.hid
 gmsg.hidden=true;gname.value="";gmembers.value="";chatPoll();setTimeout(function(){gname.focus()},0)}
 function chatGroupOpen(g){
 chatSel=null;chatG=g;chatList.hidden=true;chatNewView.hidden=true;chatView.hidden=false;
-chatWho.textContent=g.name;chatAddRow.hidden=(g.count||0)>=15;chatMsgs.innerHTML="";chatErr.hidden=true;chatInput.value="";clearPhoto();stopCam();gListBtn.hidden=false;gListBox.hidden=true;gMemberData=[];
+chatWho.textContent=g.name;chatAddRow.hidden=(g.count||0)>=15;chatMsgs.innerHTML="";chatErr.hidden=true;chatInput.value="";clearPhoto();stopCam();gListBtn.hidden=false;gListBox.hidden=true;gMemberData=[];if(camChoice)camChoice.hidden=true;
 chatLoad();setTimeout(function(){chatInput.focus()},0)}
 function chatCreate(){
 var names=gmembers.value.split(",").map(function(s){return s.trim()}).filter(Boolean);
