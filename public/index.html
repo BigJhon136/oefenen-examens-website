@@ -68,6 +68,7 @@ ul{padding-left:20px}
 .calc h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--acc);margin:0 0 6px}
 .calcd{font-size:1.4rem;font-weight:700;text-align:right;padding:6px;min-height:42px;word-break:break-all}
 .calcw{text-align:right;color:var(--mute);font-size:.9rem;min-height:20px;padding:0 6px 6px}
+.calchint{font-size:.78rem;color:var(--mute);margin:2px 0 10px;padding:6px 8px;border:1px dashed var(--line);border-radius:8px;text-align:center}
 .calcg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .calcg button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:10px 0;font-size:1rem;font-weight:600}
 .calcg button:hover{border-color:var(--acc);color:var(--acc)}
@@ -155,6 +156,7 @@ ul{padding-left:20px}
 <h2>Rekenmachine</h2>
 <div class="calcd" id="calcd">0</div>
 <div class="calcw" id="calcw"></div>
+<div class="calchint" id="calchint">Typ <b>9999</b> om de chat te openen.</div>
 <div class="calcg" id="calcg">
 <button type="button" data-c="C">C</button>
 <button type="button" data-c="back">⌫</button>
@@ -203,6 +205,6 @@ ul{padding-left:20px}
 <script src="data/nl.js"></script>
 <script src="data/fr.js"></script>
 <script src="data/subjects.js"></script>
-<script src="data/app.js?v=36"></script>
+<script src="data/app.js?v=37"></script>
 </body>
 </html>
