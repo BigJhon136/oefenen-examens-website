@@ -487,7 +487,7 @@ chatInput=el("input","inp");chatInput.placeholder="Typ een bericht";chatInput.ma
 gListBtn.onclick=function(){if(!chatG)return;gListBox.hidden=!gListBox.hidden;if(!gListBox.hidden)renderMembers()};
 chatDelBtn.onclick=function(){
 if(chatSel){
-var f=chatSel;if(!confirm("Chat met "+f.name+" verwijderen? Alle berichten worden gewist, ook bij "+f.name+"."))return;
+var f=chatSel;if(!confirm("Chat met "+f.name+" verwijderen? Alleen de berichten worden gewist, ook bij "+f.name+". "+f.name+" blijft in je lijst."))return;
 chatDelBtn.disabled=true;chatErr.hidden=true;
 chatCall("/api/social/clear",{method:"POST",body:{with:f.id}}).then(function(){chatDelBtn.disabled=false;chatSel=null;chatG=null;chatView.hidden=true;chatList.hidden=false;chatRefresh();chatPoll()}).catch(function(){chatDelBtn.disabled=false;chatErr.textContent="Verwijderen lukte niet. Probeer opnieuw.";chatErr.hidden=false});
 return}
@@ -581,7 +581,7 @@ item.appendChild(b);item.appendChild(x);chatGroupsBox.appendChild(item)});
 setDot(chatFriends.reduce(function(a,f){return a+(f.unread||0)},0)+req.length+groups.reduce(function(a,g){return a+(g.unread||0)},0));
 }).catch(function(e){if(e.code==="login")chatFlash("Je sessie is verlopen. Log opnieuw in.")})}
 function askChatDelete(f){
-if(!confirm("Chat met "+f.name+" verwijderen? Alle berichten worden gewist, ook bij "+f.name+"."))return;
+if(!confirm("Chat met "+f.name+" verwijderen? Alleen de berichten worden gewist, ook bij "+f.name+". "+f.name+" blijft in je lijst."))return;
 chatCall("/api/social/clear",{method:"POST",body:{with:f.id}}).then(function(){chatRefresh()}).catch(function(){chatFlash("Verwijderen lukte niet. Probeer opnieuw.")})}
 function askGroupLeave(g){
 if(!confirm("Groep "+g.name+" verlaten? De anderen houden de groep."))return;
