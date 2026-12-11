@@ -1,0 +1,631 @@
+const VERIFY_PATH = "/google87a2585a7264fc7b.html";
+const VERIFY_BODY = "google-site-verification: google87a2585a7264fc7b.html";
+
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const MAX_PLAYERS = 4;
+const MAX_QIDS = 30;
+const MAX_AGE = 6 * 60 * 60 * 1000;
+const BAD = ["kanker", "kut", "hoer", "slet", "eikel", "klootzak", "mongool", "flikker", "idioot", "debiel", "achterlijk", "porno", "fuck", "shit", "bitch", "cunt", "nazi", "neuk", "klere", "godver", "trut", "sukkel", "lul", "seks", "penis", "anus", "homo", "poep", "reet", "kont"];
+
+let schema = null;
+
+function json(value, status = 200) {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+function fail(code, status = 400) {
+  return json({ error: code }, status);
+}
+function userKey(raw) {
+  return String(raw == null ? "" : raw)
+    .normalize("NFKC")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+function cleanName(raw) {
+  if (typeof raw !== "string") return null;
+  const name = raw.normalize("NFKC").replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 20);
+  if (!name) return null;
+  const leet = { 0: "o", 1: "i", 3: "e", 4: "a", 5: "s", 7: "t", 8: "b", "@": "a", $: "s", "!": "i", "|": "i" };
+  const flat = name.toLowerCase().replace(/[0-9@$!|]/g, (c) => leet[c] || c).replace(/[^a-z]/g, "");
+  if (!flat) return null;
+  for (const word of BAD) if (flat.includes(word)) return null;
+  return name;
+}
+function b64(bytes) {
+  let text = "";
+  for (const byte of new Uint8Array(bytes)) text += String.fromCharCode(byte);
+  return btoa(text);
+}
+function unb64(text) {
+  const raw = atob(text);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+function sameText(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+async function hashPass(pass, saltText) {
+  const salt = saltText ? unb64(saltText) : crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 30000, hash: "SHA-256" }, key, 256);
+  return b64(salt) + "$" + b64(bits);
+}
+async function checkPass(pass, stored) {
+  const parts = String(stored || "").split("$");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+  return sameText(await hashPass(pass, parts[0]), stored);
+}
+const SESSION_AGE = 90 * 24 * 60 * 60 * 1000;
+async function makeSession(env, uid) {
+  const token = b64(crypto.getRandomValues(new Uint8Array(24))).replace(/[+/=]/g, "").slice(0, 40);
+  await env.DB.prepare("INSERT INTO sessions (token, uid, created, seen) VALUES (?,?,?,?)").bind(token, uid, Date.now(), Date.now()).run();
+  return token;
+}
+async function userOf(env, token) {
+  if (typeof token !== "string" || token.length < 20 || token.length > 60) return null;
+  const row = await env.DB.prepare("SELECT u.id, u.name, s.created FROM sessions s JOIN users u ON u.id = s.uid WHERE s.token = ?").bind(token).first();
+  if (!row) return null;
+  if (Date.now() - Number(row.created) > SESSION_AGE) {
+    await env.DB.prepare("DELETE FROM sessions WHERE token = ?").bind(token).run();
+    return null;
+  }
+  return { id: row.id, name: row.name };
+}
+function newCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(5));
+  let code = "";
+  for (const byte of bytes) code += ALPHABET[byte % ALPHABET.length];
+  return code;
+}
+function validCode(value) {
+  return typeof value === "string" && /^[A-Z2-9]{5}$/.test(value);
+}
+function ready(env) {
+  if (!schema) {
+    schema = env.DB.batch([
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS battles (code TEXT PRIMARY KEY, subject TEXT NOT NULL, qids TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL, rnd INTEGER NOT NULL DEFAULT 0, revealed INTEGER NOT NULL DEFAULT 0, mode TEXT NOT NULL DEFAULT 'quiz')"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS bplayers (code TEXT NOT NULL, pid TEXT NOT NULL, name TEXT NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY (code,pid))"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS banswers (code TEXT NOT NULL, pid TEXT NOT NULL, qi INTEGER NOT NULL, ok INTEGER NOT NULL, at INTEGER NOT NULL DEFAULT 0, pts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (code,pid,qi))"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL, uname TEXT NOT NULL UNIQUE, pass TEXT NOT NULL, created INTEGER NOT NULL)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, uid TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS friends (a TEXT NOT NULL, b TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (a,b))"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS friendreq (from_uid TEXT NOT NULL, to_uid TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (from_uid,to_uid))"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, pair TEXT NOT NULL, from_uid TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0)"),
+      env.DB.prepare("CREATE INDEX IF NOT EXISTS msg_pair ON messages (pair, created)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL, created INTEGER NOT NULL)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS gmembers (gid TEXT NOT NULL, uid TEXT NOT NULL, joined INTEGER NOT NULL, PRIMARY KEY (gid,uid))"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS gmessages (id TEXT PRIMARY KEY, gid TEXT NOT NULL, from_uid TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS greads (gid TEXT NOT NULL, uid TEXT NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (gid,uid))"),
+      env.DB.prepare("CREATE INDEX IF NOT EXISTS gmsg_idx ON gmessages (gid, created)"),
+    ]).then(async () => {
+      for (const sql of ["ALTER TABLE battles ADD COLUMN rnd INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN revealed INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN mode TEXT NOT NULL DEFAULT 'quiz'", "ALTER TABLE banswers ADD COLUMN at INTEGER NOT NULL DEFAULT 0", "ALTER TABLE banswers ADD COLUMN pts INTEGER NOT NULL DEFAULT 0"]) {
+        try { await env.DB.prepare(sql).run(); } catch {}
+      }
+      try {
+        const done = await env.DB.prepare("SELECT v FROM meta WHERE k = 'uname2'").first();
+        if (!done) {
+          const users = await env.DB.prepare("SELECT id, name FROM users").all();
+          for (const user of users.results || []) {
+            const key = userKey(user.name);
+            if (!key) continue;
+            try { await env.DB.prepare("UPDATE users SET uname = ? WHERE id = ?").bind(key, user.id).run(); } catch {}
+          }
+          await env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('uname2','1')").run();
+        }
+      } catch {}
+      return true;
+    });
+    schema.catch(() => { schema = null; });
+  }
+  return schema;
+}
+async function readBody(request) {
+  if (!(request.headers.get("content-type") || "").includes("application/json")) return null;
+  const text = await request.text();
+  if (text.length > 4000) return null;
+  try {
+    const value = JSON.parse(text);
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+async function getState(env, code, pid) {
+  const battle = await env.DB.prepare("SELECT code, subject, qids, status, rnd, revealed, mode FROM battles WHERE code = ?").bind(code).first();
+  if (!battle) return null;
+  const round = Number(battle.rnd) || 0;
+  const rows = await env.DB.prepare(
+    "SELECT p.pid, p.name, (SELECT COALESCE(SUM(a.pts),0) FROM banswers a WHERE a.code = p.code AND a.pid = p.pid) AS score, (SELECT COUNT(*) FROM banswers a WHERE a.code = p.code AND a.pid = p.pid AND a.qi = ?) AS answered, (SELECT a.ok FROM banswers a WHERE a.code = p.code AND a.pid = p.pid AND a.qi = ?) AS ok, (SELECT a.at FROM banswers a WHERE a.code = p.code AND a.pid = p.pid AND a.qi = ?) AS at, (SELECT a.pts FROM banswers a WHERE a.code = p.code AND a.pid = p.pid AND a.qi = ?) AS pts FROM bplayers p WHERE p.code = ? ORDER BY p.rowid"
+  ).bind(round, round, round, round, code).all();
+  const revealed = Number(battle.revealed) === 1;
+  const players = (rows.results || []).map((r) => {
+    const player = { pid: r.pid, name: r.name, score: Number(r.score) || 0, answered: Number(r.answered) || 0 };
+    if (revealed) {
+      player.ok = Number(r.ok) === 1;
+      player.at = Number(r.at) || 0;
+      player.pts = Number(r.pts) || 0;
+    }
+    return player;
+  });
+  let fastest;
+  if (battle.status === "done") {
+    const answers = await env.DB.prepare("SELECT pid, qi, at FROM banswers WHERE code = ?").bind(code).all();
+    const firsts = new Map();
+    for (const row of answers.results || []) {
+      const time = Number(row.at) || 0;
+      if (!firsts.has(row.qi) || time < firsts.get(row.qi)) firsts.set(row.qi, time);
+    }
+    const gaps = new Map();
+    for (const row of answers.results || []) {
+      const gap = Math.max(0, (Number(row.at) || 0) - (firsts.get(row.qi) || 0));
+      if (!gaps.has(row.pid)) gaps.set(row.pid, []);
+      gaps.get(row.pid).push(gap);
+    }
+    fastest = players
+      .map((p) => {
+        const list = gaps.get(p.pid) || [];
+        const ms = list.length ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : 0;
+        return { pid: p.pid, name: p.name, ms };
+      })
+      .sort((a, b) => a.ms - b.ms)
+      .slice(0, 3);
+  }
+  return {
+    code: battle.code,
+    subject: battle.subject,
+    qids: JSON.parse(battle.qids),
+    status: battle.status,
+    round: Number(battle.rnd) || 0,
+    revealed,
+    mode: battle.mode === "type" ? "type" : "quiz",
+    players,
+    fastest,
+    me: pid || null,
+  };
+}
+async function create(env, body) {
+  const name = cleanName(body.name);
+  const subject = typeof body.subject === "string" ? body.subject.slice(0, 12) : "";
+  if (!name || !/^[a-z]{2,4}$/.test(subject)) return fail("invalid");
+  if (!Array.isArray(body.qids) || !body.qids.length || body.qids.length > MAX_QIDS) return fail("invalid");
+  const qids = [];
+  for (const qid of body.qids) {
+    if (typeof qid !== "string" || !/^[a-z]{2,4}:\d{1,3}$/.test(qid)) return fail("invalid");
+    qids.push(qid);
+  }
+  const now = Date.now();
+  let code = null;
+  for (let i = 0; i < 6 && !code; i++) {
+    const candidate = newCode();
+    const taken = await env.DB.prepare("SELECT code FROM battles WHERE code = ?").bind(candidate).first();
+    if (!taken) code = candidate;
+  }
+  if (!code) return fail("busy", 503);
+  const pid = crypto.randomUUID();
+  const mode = body.mode === "type" ? "type" : "quiz";
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM battles WHERE created < ?").bind(now - MAX_AGE),
+    env.DB.prepare("INSERT INTO battles (code, subject, qids, status, created, mode) VALUES (?,?,?,?,?,?)").bind(code, subject, JSON.stringify(qids), "lobby", now, mode),
+    env.DB.prepare("INSERT INTO bplayers (code, pid, name, seen) VALUES (?,?,?,?)").bind(code, pid, name, now),
+  ]);
+  return json({ pid, state: await getState(env, code, pid) });
+}
+async function join(env, body) {
+  const code = typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
+  if (!validCode(code)) return fail("invalid");
+  const battle = await env.DB.prepare("SELECT status FROM battles WHERE code = ?").bind(code).first();
+  if (!battle) return fail("not_found", 404);
+  if (typeof body.pid === "string") {
+    const mine = await env.DB.prepare("SELECT pid FROM bplayers WHERE code = ? AND pid = ?").bind(code, body.pid).first();
+    if (mine) return json({ pid: mine.pid, state: await getState(env, code, mine.pid) });
+  }
+  const name = cleanName(body.name);
+  if (!name) return fail("invalid_name");
+  if (battle.status !== "lobby") return fail("started", 409);
+  const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM bplayers WHERE code = ?").bind(code).first();
+  if ((Number(count.n) || 0) >= MAX_PLAYERS) return fail("full", 409);
+  const pid = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO bplayers (code, pid, name, seen) VALUES (?,?,?,?)").bind(code, pid, name, Date.now()).run();
+  return json({ pid, state: await getState(env, code, pid) });
+}
+async function start(env, body) {
+  const code = typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
+  const pid = typeof body.pid === "string" ? body.pid : "";
+  if (!validCode(code) || !pid) return fail("invalid");
+  const battle = await env.DB.prepare("SELECT status FROM battles WHERE code = ?").bind(code).first();
+  if (!battle) return fail("not_found", 404);
+  const host = await env.DB.prepare("SELECT pid FROM bplayers WHERE code = ? ORDER BY rowid LIMIT 1").bind(code).first();
+  if (!host || host.pid !== pid) return fail("not_host", 403);
+  if (battle.status === "lobby") {
+    await env.DB.prepare("UPDATE battles SET status = 'playing', rnd = 0, revealed = 0 WHERE code = ?").bind(code).run();
+    await env.DB.prepare("UPDATE bplayers SET seen = ? WHERE code = ?").bind(Date.now(), code).run();
+  }
+  return json({ state: await getState(env, code, pid) });
+}
+async function answer(env, body) {
+  const code = typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
+  const pid = typeof body.pid === "string" ? body.pid : "";
+  const ok = body.ok === 1 || body.ok === true ? 1 : 0;
+  if (!validCode(code) || !pid) return fail("invalid");
+  const battle = await env.DB.prepare("SELECT qids, status, rnd, revealed FROM battles WHERE code = ?").bind(code).first();
+  if (!battle) return fail("not_found", 404);
+  if (battle.status !== "playing" || Number(battle.revealed) === 1) return fail("not_playing", 409);
+  const round = Number(battle.rnd) || 0;
+  if (round >= JSON.parse(battle.qids).length) return fail("not_playing", 409);
+  const member = await env.DB.prepare("SELECT pid FROM bplayers WHERE code = ? AND pid = ?").bind(code, pid).first();
+  if (!member) return fail("not_member", 403);
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO banswers (code, pid, qi, ok, at, pts) VALUES (?,?,?,?,?,0)").bind(code, pid, round, ok, now),
+    env.DB.prepare("UPDATE bplayers SET seen = ? WHERE code = ? AND pid = ?").bind(now, code, pid),
+  ]);
+  const mine = await env.DB.prepare("SELECT at FROM banswers WHERE code = ? AND pid = ? AND qi = ?").bind(code, pid, round).first();
+  const first = await env.DB.prepare("SELECT MIN(at) AS f FROM banswers WHERE code = ? AND qi = ?").bind(code, round).first();
+  let pts = 0;
+  if (ok) {
+    const gap = Math.max(0, (Number(mine.at) || now) - (Number(first.f) || now));
+    pts = Math.max(3, 10 - Math.floor(gap / 1000));
+  }
+  await env.DB.prepare("UPDATE banswers SET pts = ? WHERE code = ? AND pid = ? AND qi = ?").bind(pts, code, pid, round).run();
+  const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM bplayers WHERE code = ?").bind(code).first();
+  const answered = await env.DB.prepare("SELECT COUNT(DISTINCT pid) AS n FROM banswers WHERE code = ? AND qi = ?").bind(code, round).first();
+  if ((Number(answered.n) || 0) >= (Number(total.n) || 0)) {
+    await env.DB.prepare("UPDATE battles SET revealed = 1 WHERE code = ? AND status = 'playing'").bind(code).run();
+  }
+  return json({ state: await getState(env, code, pid) });
+}
+async function setMode(env, body) {
+  const code = typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
+  const pid = typeof body.pid === "string" ? body.pid : "";
+  const mode = body.mode === "type" ? "type" : "quiz";
+  if (!validCode(code) || !pid) return fail("invalid");
+  const battle = await env.DB.prepare("SELECT status FROM battles WHERE code = ?").bind(code).first();
+  if (!battle) return fail("not_found", 404);
+  if (battle.status !== "lobby") return fail("started", 409);
+  const host = await env.DB.prepare("SELECT pid FROM bplayers WHERE code = ? ORDER BY rowid LIMIT 1").bind(code).first();
+  if (!host || host.pid !== pid) return fail("not_host", 403);
+  await env.DB.prepare("UPDATE battles SET mode = ? WHERE code = ?").bind(mode, code).run();
+  return json({ state: await getState(env, code, pid) });
+}
+async function kick(env, body) {
+  const code = typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
+  const pid = typeof body.pid === "string" ? body.pid : "";
+  const target = typeof body.target === "string" ? body.target : "";
+  if (!validCode(code) || !pid || !target || target === pid) return fail("invalid");
+  const battle = await env.DB.prepare("SELECT status FROM battles WHERE code = ?").bind(code).first();
+  if (!battle) return fail("not_found", 404);
+  if (battle.status !== "lobby") return fail("started", 409);
+  const host = await env.DB.prepare("SELECT pid FROM bplayers WHERE code = ? ORDER BY rowid LIMIT 1").bind(code).first();
+  if (!host || host.pid !== pid) return fail("not_host", 403);
+  const member = await env.DB.prepare("SELECT pid FROM bplayers WHERE code = ? AND pid = ?").bind(code, target).first();
+  if (!member) return fail("not_found", 404);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM bplayers WHERE code = ? AND pid = ?").bind(code, target),
+    env.DB.prepare("DELETE FROM banswers WHERE code = ? AND pid = ?").bind(code, target),
+  ]);
+  return json({ state: await getState(env, code, pid) });
+}
+async function next(env, body) {
+  const code = typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
+  const pid = typeof body.pid === "string" ? body.pid : "";
+  if (!validCode(code) || !pid) return fail("invalid");
+  const battle = await env.DB.prepare("SELECT qids, status, rnd, revealed FROM battles WHERE code = ?").bind(code).first();
+  if (!battle) return fail("not_found", 404);
+  const host = await env.DB.prepare("SELECT pid FROM bplayers WHERE code = ? ORDER BY rowid LIMIT 1").bind(code).first();
+  if (!host || host.pid !== pid) return fail("not_host", 403);
+  if (battle.status !== "playing") return fail("not_playing", 409);
+  if (Number(battle.revealed) !== 1) return fail("not_revealed", 409);
+  const total = JSON.parse(battle.qids).length;
+  const round = (Number(battle.rnd) || 0) + 1;
+  if (round >= total) {
+    await env.DB.prepare("UPDATE battles SET status = 'done', rnd = ?, revealed = 0 WHERE code = ?").bind(round, code).run();
+  } else {
+    await env.DB.prepare("UPDATE battles SET rnd = ?, revealed = 0 WHERE code = ?").bind(round, code).run();
+  }
+  return json({ state: await getState(env, code, pid) });
+}
+function pairOf(a, b) {
+  return a < b ? a + "|" + b : b + "|" + a;
+}
+async function socialUser(env, request) {
+  const auth = request.headers.get("authorization") || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  return userOf(env, token);
+}
+async function areFriends(env, me, other) {
+  if (typeof other !== "string" || !other || other === me) return false;
+  const [a, b] = me < other ? [me, other] : [other, me];
+  const row = await env.DB.prepare("SELECT 1 AS ok FROM friends WHERE a = ? AND b = ?").bind(a, b).first();
+  return !!row;
+}
+async function groupsOf(env, me) {
+  const rows = await env.DB.prepare(
+    "SELECT g.id, g.name, (SELECT COUNT(*) FROM gmembers m WHERE m.gid = g.id) AS n, (SELECT COUNT(*) FROM gmessages x WHERE x.gid = g.id AND x.from_uid <> ? AND x.created > COALESCE((SELECT r.last FROM greads r WHERE r.gid = g.id AND r.uid = ?),0)) AS unread FROM groups g JOIN gmembers m ON m.gid = g.id AND m.uid = ? ORDER BY g.created DESC"
+  ).bind(me.id, me.id, me.id).all();
+  return (rows.results || []).map((r) => ({ id: r.id, name: r.name, count: Number(r.n) || 0, unread: Number(r.unread) || 0 }));
+}
+async function groupCreate(env, me, body) {
+  let name = typeof body.name === "string" ? body.name.normalize("NFKC").replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 30) : "";
+  if (!name) name = "Groep";
+  const raw = Array.isArray(body.members) ? body.members.slice(0, 30) : [];
+  const ids = [];
+  for (const entry of raw) {
+    const key = userKey(entry);
+    if (!key) continue;
+    const user = await env.DB.prepare("SELECT id FROM users WHERE uname = ?").bind(key).first();
+    if (!user) return json({ error: "user_not_found", name: String(entry).slice(0, 20) }, 404);
+    if (!ids.includes(user.id)) ids.push(user.id);
+  }
+  const others = ids.filter((id) => id !== me.id).slice(0, 14);
+  if (!others.length) return fail("empty_group", 409);
+  const gid = crypto.randomUUID();
+  const statements = [
+    env.DB.prepare("INSERT INTO groups (id, name, owner, created) VALUES (?,?,?,?)").bind(gid, name, me.id, Date.now()),
+    ...others.map((uid) => env.DB.prepare("INSERT INTO gmembers (gid, uid, joined) VALUES (?,?,?)").bind(gid, uid, Date.now())),
+    env.DB.prepare("INSERT INTO gmembers (gid, uid, joined) VALUES (?,?,?)").bind(gid, me.id, Date.now()),
+  ];
+  await env.DB.batch(statements);
+  return json({ group: { id: gid, name } });
+}
+async function groupAdd(env, me, body) {
+  const gid = typeof body.gid === "string" ? body.gid : "";
+  if (!gid) return fail("invalid");
+  const member = await env.DB.prepare("SELECT 1 AS ok FROM gmembers WHERE gid = ? AND uid = ?").bind(gid, me.id).first();
+  if (!member) return fail("not_member", 403);
+  const key = userKey(typeof body.name === "string" ? body.name : "");
+  if (!key) return fail("invalid");
+  const user = await env.DB.prepare("SELECT id FROM users WHERE uname = ?").bind(key).first();
+  if (!user) return fail("user_not_found", 404);
+  const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM gmembers WHERE gid = ?").bind(gid).first();
+  if ((Number(count.n) || 0) >= 15) return fail("full", 409);
+  await env.DB.prepare("INSERT OR IGNORE INTO gmembers (gid, uid, joined) VALUES (?,?,?)").bind(gid, user.id, Date.now()).run();
+  return json({ ok: true });
+}
+async function groupChat(env, me, gid) {
+  if (!gid) return fail("invalid");
+  const member = await env.DB.prepare("SELECT 1 AS ok FROM gmembers WHERE gid = ? AND uid = ?").bind(gid, me.id).first();
+  if (!member) return fail("not_member", 403);
+  const group = await env.DB.prepare("SELECT id, name FROM groups WHERE id = ?").bind(gid).first();
+  if (!group) return fail("not_found", 404);
+  const rows = await env.DB.prepare(
+    "SELECT m.from_uid, m.body, m.created, u.name FROM gmessages m JOIN users u ON u.id = m.from_uid WHERE m.gid = ? ORDER BY m.created DESC LIMIT 80"
+  ).bind(gid).all();
+  await env.DB.prepare("INSERT OR REPLACE INTO greads (gid, uid, last) VALUES (?,?,?)").bind(gid, me.id, Date.now()).run();
+  const members = await env.DB.prepare(
+    "SELECT u.id, u.name FROM gmembers m JOIN users u ON u.id = m.uid WHERE m.gid = ? ORDER BY u.name COLLATE NOCASE"
+  ).bind(gid).all();
+  return json({
+    id: group.id,
+    name: group.name,
+    members: (members.results || []).map((r) => ({ id: r.id, name: r.name })),
+    messages: (rows.results || []).reverse().map((r) => ({ mine: r.from_uid === me.id, name: r.name, body: r.body, created: Number(r.created) || 0 })),
+  });
+}
+async function groupSend(env, me, body) {
+  const gid = typeof body.gid === "string" ? body.gid : "";
+  const text = typeof body.body === "string" ? body.body.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, 500) : "";
+  if (!gid || !text) return fail("invalid");
+  const member = await env.DB.prepare("SELECT 1 AS ok FROM gmembers WHERE gid = ? AND uid = ?").bind(gid, me.id).first();
+  if (!member) return fail("not_member", 403);
+  await env.DB.prepare("INSERT INTO gmessages (id, gid, from_uid, body, created) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(), gid, me.id, text, Date.now()).run();
+  await env.DB.prepare("INSERT OR REPLACE INTO greads (gid, uid, last) VALUES (?,?,?)").bind(gid, me.id, Date.now()).run();
+  return json({ ok: true });
+}
+async function socialState(env, me) {
+  const friends = await env.DB.prepare(
+    "SELECT u.id, u.name FROM friends f JOIN users u ON (u.id = f.a OR u.id = f.b) WHERE (f.a = ? OR f.b = ?) AND u.id <> ? ORDER BY u.name COLLATE NOCASE"
+  ).bind(me.id, me.id, me.id).all();
+  const unread = await env.DB.prepare("SELECT from_uid AS who, COUNT(*) AS n FROM messages WHERE seen = 0 AND from_uid <> ? GROUP BY from_uid").bind(me.id).all();
+  const counts = new Map((unread.results || []).map((r) => [r.who, Number(r.n) || 0]));
+  const list = (friends.results || []).map((f) => ({ id: f.id, name: f.name, unread: counts.get(f.id) || 0 }));
+  const requests = await env.DB.prepare(
+    "SELECT u.id, u.name FROM friendreq r JOIN users u ON u.id = r.from_uid WHERE r.to_uid = ? ORDER BY r.created"
+  ).bind(me.id).all();
+  const sent = await env.DB.prepare(
+    "SELECT u.name FROM friendreq r JOIN users u ON u.id = r.to_uid WHERE r.from_uid = ? ORDER BY r.created"
+  ).bind(me.id).all();
+  return json({
+    me: { id: me.id, name: me.name },
+    friends: list,
+    requests: (requests.results || []).map((r) => ({ id: r.id, name: r.name })),
+    sent: (sent.results || []).map((r) => r.name),
+    groups: await groupsOf(env, me),
+  });
+}
+async function socialAsk(env, me, body) {
+  const raw = typeof body.name === "string" ? body.name.trim().slice(0, 20) : "";
+  if (!raw) return fail("invalid");
+  const target = await env.DB.prepare("SELECT id, name FROM users WHERE uname = ?").bind(userKey(raw)).first();
+  if (!target) return fail("user_not_found", 404);
+  if (target.id === me.id) return fail("self", 409);
+  const [a, b] = me.id < target.id ? [me.id, target.id] : [target.id, me.id];
+  const friend = await env.DB.prepare("SELECT 1 AS ok FROM friends WHERE a = ? AND b = ?").bind(a, b).first();
+  if (friend) return fail("already", 409);
+  const back = await env.DB.prepare("SELECT 1 AS ok FROM friendreq WHERE from_uid = ? AND to_uid = ?").bind(target.id, me.id).first();
+  if (back) {
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO friends (a, b, created) VALUES (?,?,?)").bind(a, b, Date.now()),
+      env.DB.prepare("DELETE FROM friendreq WHERE (from_uid = ? AND to_uid = ?) OR (from_uid = ? AND to_uid = ?)").bind(me.id, target.id, target.id, me.id),
+    ]);
+    return json({ ok: true, now: true });
+  }
+  await env.DB.prepare("INSERT OR IGNORE INTO friendreq (from_uid, to_uid, created) VALUES (?,?,?)").bind(me.id, target.id, Date.now()).run();
+  return json({ ok: true, sent: target.name });
+}
+async function socialReply(env, me, body) {
+  const id = typeof body.id === "string" ? body.id : "";
+  if (!id) return fail("invalid");
+  const ask = await env.DB.prepare("SELECT from_uid FROM friendreq WHERE from_uid = ? AND to_uid = ?").bind(id, me.id).first();
+  if (!ask) return fail("not_found", 404);
+  await env.DB.prepare("DELETE FROM friendreq WHERE from_uid = ? AND to_uid = ?").bind(id, me.id).run();
+  if (body.accept === true) {
+    const [a, b] = me.id < id ? [me.id, id] : [id, me.id];
+    await env.DB.prepare("INSERT OR IGNORE INTO friends (a, b, created) VALUES (?,?,?)").bind(a, b, Date.now()).run();
+  }
+  return json({ ok: true });
+}
+async function socialSend(env, me, body) {
+  const to = typeof body.to === "string" ? body.to : "";
+  const text = typeof body.body === "string" ? body.body.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, 500) : "";
+  if (!to || !text) return fail("invalid");
+  if (!(await areFriends(env, me.id, to))) return fail("not_friend", 403);
+  await env.DB.prepare("INSERT INTO messages (id, pair, from_uid, body, created, seen) VALUES (?,?,?,?,?,0)")
+    .bind(crypto.randomUUID(), pairOf(me.id, to), me.id, text, Date.now()).run();
+  return json({ ok: true });
+}
+async function socialChat(env, me, withId) {
+  if (!withId || !(await areFriends(env, me.id, withId))) return fail("not_friend", 403);
+  const pair = pairOf(me.id, withId);
+  const rows = await env.DB.prepare("SELECT from_uid, body, created FROM messages WHERE pair = ? ORDER BY created DESC LIMIT 60").bind(pair).all();
+  await env.DB.prepare("UPDATE messages SET seen = 1 WHERE pair = ? AND from_uid <> ? AND seen = 0").bind(pair, me.id).run();
+  const messages = (rows.results || []).reverse().map((r) => ({ mine: r.from_uid === me.id, body: r.body, created: Number(r.created) || 0 }));
+  return json({ messages });
+}
+async function register(env, body) {
+  const name = cleanName(body.name);
+  const pass = typeof body.pass === "string" ? body.pass : "";
+  if (!name || name.length < 2) return fail("invalid_name");
+  if (pass.length < 6 || pass.length > 100) return fail("weak_pass");
+  const uname = userKey(name);
+  if (!uname) return fail("invalid_name");
+  const taken = await env.DB.prepare("SELECT id FROM users WHERE uname = ?").bind(uname).first();
+  if (taken) return fail("name_taken", 409);
+  const id = crypto.randomUUID();
+  const hash = await hashPass(pass);
+  try {
+    await env.DB.prepare("INSERT INTO users (id, name, uname, pass, created) VALUES (?,?,?,?,?)").bind(id, name, uname, hash, Date.now()).run();
+  } catch {
+    return fail("name_taken", 409);
+  }
+  const token = await makeSession(env, id);
+  return json({ token, user: { id, name } });
+}
+async function login(env, body) {
+  const name = userKey(typeof body.name === "string" ? body.name : "");
+  const pass = typeof body.pass === "string" ? body.pass : "";
+  if (!name || !pass) return fail("invalid");
+  const row = await env.DB.prepare("SELECT id, name, pass FROM users WHERE uname = ?").bind(name).first();
+  if (!row || !(await checkPass(pass, row.pass))) return fail("wrong_login", 401);
+  const token = await makeSession(env, row.id);
+  return json({ token, user: { id: row.id, name: row.name } });
+}
+async function logout(env, body) {
+  const token = typeof body.token === "string" ? body.token : "";
+  if (token) await env.DB.prepare("DELETE FROM sessions WHERE token = ?").bind(token).run();
+  return json({ ok: true });
+}
+async function api(request, env) {
+  const url = new URL(request.url);
+  const isAuth = url.pathname.startsWith("/api/auth/");
+  const isSocial = url.pathname.startsWith("/api/social/") || url.pathname.startsWith("/api/group/");
+  const isGroup = url.pathname.startsWith("/api/group/");
+  const isState = url.pathname === "/api/battle/state";
+  if (!isState && !isAuth && !isSocial && !url.pathname.startsWith("/api/battle/")) return null;
+  if (isSocial) {
+    if (request.method === "POST") {
+      const origin = request.headers.get("origin");
+      if (origin && origin !== url.origin) return fail("origin", 403);
+    }
+    await ready(env);
+    const me = await socialUser(env, request);
+    if (!me) return fail("login", 401);
+    if (isGroup) {
+      if (request.method === "GET") {
+        if (url.pathname === "/api/group/chat") return groupChat(env, me, url.searchParams.get("gid") || "");
+        return fail("not_found", 404);
+      }
+      if (request.method !== "POST") return fail("method", 405);
+      const gbody = await readBody(request);
+      if (!gbody) return fail("invalid");
+      if (url.pathname === "/api/group/create") return groupCreate(env, me, gbody);
+      if (url.pathname === "/api/group/add") return groupAdd(env, me, gbody);
+      if (url.pathname === "/api/group/send") return groupSend(env, me, gbody);
+      return fail("not_found", 404);
+    }
+    if (request.method === "GET") {
+      if (url.pathname === "/api/social/state") return socialState(env, me);
+      if (url.pathname === "/api/social/chat") return socialChat(env, me, url.searchParams.get("with") || "");
+      return fail("not_found", 404);
+    }
+    if (request.method !== "POST") return fail("method", 405);
+    const sbody = await readBody(request);
+    if (!sbody) return fail("invalid");
+    if (url.pathname === "/api/social/ask") return socialAsk(env, me, sbody);
+    if (url.pathname === "/api/social/reply") return socialReply(env, me, sbody);
+    if (url.pathname === "/api/social/send") return socialSend(env, me, sbody);
+    return fail("not_found", 404);
+  }
+  if (isAuth) {
+    if (url.pathname === "/api/auth/me") {
+      if (request.method !== "GET") return fail("method", 405);
+      await ready(env);
+      const user = await userOf(env, url.searchParams.get("token") || "");
+      return user ? json({ user }) : fail("login", 401);
+    }
+    if (request.method !== "POST") return fail("method", 405);
+    const origin = request.headers.get("origin");
+    if (origin && origin !== url.origin) return fail("origin", 403);
+    const body = await readBody(request);
+    if (!body) return fail("invalid");
+    await ready(env);
+    if (url.pathname === "/api/auth/register") return register(env, body);
+    if (url.pathname === "/api/auth/login") return login(env, body);
+    if (url.pathname === "/api/auth/logout") return logout(env, body);
+    return fail("not_found", 404);
+  }
+  if (isState) {
+    if (request.method !== "GET") return fail("method", 405);
+    const code = (url.searchParams.get("code") || "").trim().toUpperCase();
+    if (!validCode(code)) return fail("invalid");
+    await ready(env);
+    const state = await getState(env, code, url.searchParams.get("pid") || null);
+    return state ? json(state) : fail("not_found", 404);
+  }
+  if (request.method !== "POST") return fail("method", 405);
+  const origin = request.headers.get("origin");
+  if (origin && origin !== url.origin) return fail("origin", 403);
+  const body = await readBody(request);
+  if (!body) return fail("invalid");
+  await ready(env);
+  if (url.pathname === "/api/battle/create") return create(env, body);
+  if (url.pathname === "/api/battle/join") return join(env, body);
+  if (url.pathname === "/api/battle/start") return start(env, body);
+  if (url.pathname === "/api/battle/answer") return answer(env, body);
+  if (url.pathname === "/api/battle/next") return next(env, body);
+  if (url.pathname === "/api/battle/mode") return setMode(env, body);
+  if (url.pathname === "/api/battle/kick") return kick(env, body);
+  return fail("not_found", 404);
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === VERIFY_PATH) {
+      return new Response(VERIFY_BODY, {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "public, max-age=600",
+        },
+      });
+    }
+    if (url.pathname.startsWith("/api/battle/") || url.pathname.startsWith("/api/auth/") || url.pathname.startsWith("/api/social/") || url.pathname.startsWith("/api/group/")) {
+      try {
+        const response = await api(request, env);
+        if (response) return response;
+      } catch {
+        return fail("server", 500);
+      }
+    }
+    return env.ASSETS.fetch(request);
+  },
+};

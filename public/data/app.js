@@ -1,0 +1,600 @@
+var user="",cur=null,mode="quiz",sel=[],S={};
+var BAD_ANY=["kanker","tyfus","tering","kut","hoer","slet","eikel","klootzak","mongool","flikker","idioot","debiel","achterlijk","porno","fuck","shit","bitch","cunt","nazi","neuk","klere","godver","trut","sukkel"];
+var BAD_EXACT=["lul","pik","sex","seks","kont","reet","poep","homo","anus","penis","kk","nsb","stfu","wtf"];
+function badName(s){
+var leet={"0":"o","1":"i","3":"e","4":"a","5":"s","7":"t","8":"b","@":"a","$":"s","!":"i","|":"i"};
+var t=String(s).toLowerCase().replace(/[0-9@$!|]/g,function(c){return leet[c]||c}).replace(/[^a-z]/g,"");
+if(!t)return true;
+if(BAD_EXACT.indexOf(t)>-1)return true;
+for(var i=0;i<BAD_ANY.length;i++){if(t.indexOf(BAD_ANY[i])>-1)return true}
+return false}
+function $(i){return document.getElementById(i)}
+function sh(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t}return a}
+var keyNext=null;
+document.addEventListener("keydown",function(e){
+var t=e.target&&e.target.tagName;
+if(t==="INPUT"||t==="TEXTAREA")return;
+if(e.target&&e.target.closest&&e.target.closest("#calc"))return;
+if(keyNext&&(e.key==="Enter"||e.key==="Control")){e.preventDefault();var f=keyNext;keyNext=null;f()}});
+function el(t,c,h){var e=document.createElement(t);if(c)e.className=c;if(h!==undefined)e.textContent=h;return e}
+function clear(){["modes","themes","app"].forEach(function(i){$(i).innerHTML=""});keyNext=null;stopPoll()}
+function setTop(t,s){$("h").textContent=t;$("sub").textContent=s}
+function authScreen(tab){
+clear();cur=null;setTop("Oefenen",tab==="up"?"Maak een account.":"Log in op je account.");
+var c=el("div","card");
+var tabs=el("div","row");
+[["in","Inloggen"],["up","Nieuw account"]].forEach(function(x){var b=el("button","tab",x[1]);b.setAttribute("aria-pressed",tab===x[0]);b.onclick=function(){authScreen(x[0])};tabs.appendChild(b)});
+c.appendChild(tabs);
+var saved="";try{saved=localStorage.getItem("oefen-naam")||""}catch(e){}
+if(saved&&badName(saved))saved="";
+var nm=el("input","inp");nm.type="text";nm.maxLength=20;nm.value=saved;nm.placeholder="Je voornaam";nm.setAttribute("aria-label","Je naam");nm.setAttribute("autocomplete","username");c.appendChild(nm);
+var pw=el("input","inp");pw.type="password";pw.maxLength=100;pw.placeholder=tab==="up"?"Kies een wachtwoord (minstens 6 tekens)":"Je wachtwoord";pw.setAttribute("aria-label","Je wachtwoord");pw.setAttribute("autocomplete",tab==="up"?"new-password":"current-password");c.appendChild(pw);
+var msg=el("div","warn","");msg.hidden=true;c.appendChild(msg);
+var b=el("button","btn",tab==="up"?"Maak mijn account":"Inloggen");
+function show(t){msg.textContent=t;msg.hidden=false}
+function go(){
+var n=nm.value.trim(),p=pw.value;
+if(!n){show("Vul je naam in.");nm.focus();return}
+if(badName(n)){show("Deze naam kan niet. Kies een andere naam.");nm.focus();return}
+if(p.length<6){show("Kies een wachtwoord van minstens 6 tekens.");pw.focus();return}
+if(b.disabled)return;b.disabled=true;b.textContent="Even wachten…";
+fetch("/api/auth/"+(tab==="up"?"register":"login"),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:n,pass:p})}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(!r.ok)throw new Error(j&&j.error||"error");return j})}).then(function(j){
+try{localStorage.setItem("oefen-token",j.token);localStorage.setItem("oefen-naam",j.user.name)}catch(e){}
+user=j.user.name;menu()}).catch(function(e){
+b.disabled=false;b.textContent=tab==="up"?"Maak mijn account":"Inloggen";
+var k=e&&e.message;
+show(k==="name_taken"?"Deze naam is al bezet. Log in of kies een andere naam.":k==="wrong_login"?"Naam of wachtwoord is fout.":k==="weak_pass"?"Kies een wachtwoord van minstens 6 tekens.":k==="invalid_name"?"Deze naam kan niet. Kies een andere naam.":"Er ging iets mis. Probeer het opnieuw.")})}
+b.onclick=go;
+pw.onkeydown=function(e){if(e.key==="Enter")go()};
+nm.onkeydown=function(e){if(e.key==="Enter")pw.focus()};
+c.appendChild(b);
+c.appendChild(el("div","hint",tab==="up"?"Je wachtwoord wordt nooit getoond. Bewaar het goed.":"Nog geen account? Kies Nieuw account."));
+$("app").appendChild(c);
+setTimeout(function(){(saved?pw:nm).focus()},0)}
+function logoutNow(){
+var t="";try{t=localStorage.getItem("oefen-token")||""}catch(e){}
+if(t)fetch("/api/auth/logout",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token:t})}).catch(function(){});
+try{localStorage.removeItem("oefen-token")}catch(e){}
+if(chatP)chatP.hidden=true;if(chatDot){chatDot.hidden=true;chatDot.textContent="0"}
+user="";authScreen("in")}
+function boot(){
+var t="";try{t=localStorage.getItem("oefen-token")||""}catch(e){}
+if(!t){authScreen("in");return}
+clear();cur=null;setTop("Oefenen","Even inladen…");
+fetch("/api/auth/me?token="+encodeURIComponent(t),{cache:"no-store"}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(!r.ok)throw new Error("login");return j})}).then(function(j){user=j.user.name;menu()}).catch(function(){try{localStorage.removeItem("oefen-token")}catch(e){};authScreen("in")})}
+function menu(){
+clear();cur=null;setTop("Hallo "+user,"Kies een vak om te oefenen.");
+var inv=new URLSearchParams(location.search).get("battle");
+if(inv){var ic=el("div","card");ic.appendChild(el("div","tag","Uitnodiging"));ic.appendChild(el("div","q","Battle "+inv.toUpperCase()));var ij=el("button","btn","Doe mee");ij.onclick=function(){joinOrResume(inv.toUpperCase())};ic.appendChild(ij);$("app").appendChild(ic)}
+var g=el("div","grid");
+SUBJECTS.forEach(function(s){var b=el("button","sc");b.appendChild(el("span","i",s.icon));var d=el("div");d.appendChild(el("b","",s.naam));d.appendChild(el("small","",s.tekst+" · "+s.Q.length+" vragen"));b.appendChild(d);b.onclick=function(){openSubject(s)};g.appendChild(b)});
+$("app").appendChild(g);
+var bb=el("button","btn ghost","⚔️ Live battle");bb.onclick=function(){mode="battle";battleHome()};bb.style.marginRight="8px";$("app").appendChild(bb);
+var o=el("button","btn ghost","Uitloggen");o.onclick=logoutNow;$("app").appendChild(o);
+if(chatBootRefresh)chatBootRefresh()}
+function openSubject(s){cur=s;mode="quiz";sel=s.T.map(function(x,i){return i});setTop(s.naam,"Kies een onderdeel en een manier van oefenen.");head();start()}
+function head(){
+var m=$("modes");m.innerHTML="";
+var back=el("button","tab","← Vakken");back.onclick=menu;m.appendChild(back);
+[ ["quiz","Meerkeuzevragen"],["type","Zelf typen"],["cards","Flitskaarten"],["battle","⚔️ Battle"] ].forEach(function(x){var b=el("button","tab",x[1]);b.setAttribute("aria-pressed",mode===x[0]);b.onclick=function(){mode=x[0];head();start()};m.appendChild(b)});
+var t=$("themes");t.innerHTML="";
+cur.T.forEach(function(n,i){var b=el("button","chip",n);b.setAttribute("aria-pressed",sel.indexOf(i)>-1);b.onclick=function(){var k=sel.indexOf(i);if(k>-1){if(sel.length>1)sel.splice(k,1)}else sel.push(i);head();start()};t.appendChild(b)})}
+function start(){
+if(mode==="battle"){battleHome();return}
+if(mode==="quiz"){S={list:sh(cur.Q.filter(function(q){return sel.indexOf(q[0])>-1})),i:0,ok:0,wrong:[]};quiz()}
+else if(mode==="type"){S={list:sh(cur.Q.filter(function(q){return sel.indexOf(q[0])>-1})),i:0,ok:0,wrong:[]};typeQuiz()}
+else{S={list:sh(cur.F.filter(function(q){return sel.indexOf(q[0])>-1})),i:0,flip:false};cards()}}
+function quiz(){
+keyNext=null;
+var a=$("app");a.innerHTML="";
+if(!S.list.length){a.appendChild(el("p","sub","Voor dit onderdeel zijn er geen meerkeuzevragen."));return}
+if(S.i>=S.list.length){done(a);return}
+var q=S.list[S.i];
+var bar=el("div","bar");var bi=el("i");bi.style.width=(S.i/S.list.length*100)+"%";bar.appendChild(bi);a.appendChild(bar);
+var c=el("div","card");c.appendChild(el("div","tag",cur.T[q[0]]+" · vraag "+(S.i+1)+" van "+S.list.length));
+c.appendChild(el("div","q",q[1]));
+var opts=sh([0,1,2,3]);var btns=[];var ans=false,pick=null;
+var cb=el("button","btn","Controleer");cb.style.marginTop="6px";
+var h1=el("div","hint",openQ(q)?"Kies een antwoord of typ het zelf. Druk op Enter of Ctrl om te controleren.":"Kies een antwoord en druk op Enter of Ctrl om te controleren.");
+opts.forEach(function(k){var b=el("button","opt",q[2+k]);btns.push([b,k]);b.onclick=function(){
+if(ans)return;
+pick=k;btns.forEach(function(p){p[0].classList.toggle("pick",p[1]===k)});
+keyNext=confirmAnswer};c.appendChild(b)});
+var typBtn=null;
+if(openQ(q)){typBtn=el("button","btn ghost","✍️ Typ zelf");typBtn.style.margin="0 0 10px";typBtn.onclick=switchToTyped;c.appendChild(typBtn)}
+c.appendChild(h1);c.appendChild(cb);
+cb.onclick=confirmAnswer;
+function confirmAnswer(){
+if(ans||pick===null)return;
+ans=true;keyNext=null;
+var k=pick;var got=btns.filter(function(p){return p[1]===k})[0][0];
+btns.forEach(function(p){p[0].disabled=true;p[0].classList.remove("pick");if(p[1]===0)p[0].classList.add("ok")});
+note(q[0],k===0);
+if(k===0)S.ok++;else{got.classList.add("bad");S.wrong.push(q)}
+cb.style.display="none";h1.style.display="none";
+c.appendChild(el("div","why"+(k===0?"":" bad"),(k===0?"Juist. ":"Niet juist. ")+q[6]));
+var n=el("button","btn",S.i+1>=S.list.length?"Resultaat bekijken":"Volgende");n.style.marginTop="14px";
+function next(){S.i++;quiz()}
+n.onclick=next;
+keyNext=next;
+c.appendChild(n);
+c.appendChild(el("div","hint","Druk op Enter of Ctrl voor de volgende vraag."))}
+function switchToTyped(){
+if(ans)return;
+btns.forEach(function(p){p[0].style.display="none"});
+cb.style.display="none";h1.style.display="none";
+if(typBtn)typBtn.style.display="none";
+pick=null;keyNext=null;
+var box=el("div","");
+var inp=el("input","inp");inp.type="text";inp.placeholder="Typ je antwoord";inp.setAttribute("autocomplete","off");inp.setAttribute("aria-label","Je antwoord");box.appendChild(inp);
+var acc=accentBar(inp,function(){return ans});box.appendChild(acc);
+var b2=el("button","btn","Controleer");box.appendChild(b2);
+function check(){
+if(ans)return;
+var v=inp.value.trim();if(!v){inp.focus();return}
+ans=true;inp.disabled=true;b2.style.display="none";acc.style.display="none";
+var fr=!!(cur&&cur.id==="fr");
+var exact=fr?strictNorm(v)===strictNorm(q[2]):norm(v)===norm(q[2]);
+var near=!exact&&similar(v,q[2]);var ok=fr?exact:(exact||near);
+note(q[0],ok);
+if(ok)S.ok++;else S.wrong.push(q);
+c.appendChild(el("div","why"+(ok?"":" bad"),(exact?"Juist. ":(ok?"Juist, je antwoord lijkt sterk op het juiste antwoord ("+q[2]+"). ":"Niet juist. "+(fr&&near?"Let op de spelling. ":"")+"Het juiste antwoord is: "+q[2]+". "))+q[6]));
+var n=el("button","btn",S.i+1>=S.list.length?"Resultaat bekijken":"Volgende");n.style.marginTop="14px";
+function next(){S.i++;quiz()}
+n.onclick=next;keyNext=next;c.appendChild(n);
+c.appendChild(el("div","hint","Druk op Enter voor de volgende vraag."))}
+b2.onclick=check;inp.onkeydown=function(e){if(e.key==="Enter")check()};
+c.appendChild(box);
+setTimeout(function(){if(!ans)inp.focus()},0)}
+a.appendChild(c)}
+function openQ(q){var t=q[1];return t.length>=70||/^(wat is|wat zijn|wat betekent|wat verstaan|leg uit|waarom|hoe|beschrijf|verklaar)/i.test(t)}
+function strictNorm(s){return (s||"").toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g," ").trim().replace(/[.!?]+$/,"")}
+function norm(s){return (s||"").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g," ").trim()}
+function lev(a,b){var m=a.length,n=b.length,i,j,d=[];for(i=0;i<=m;i++)d[i]=[i];for(j=0;j<=n;j++)d[0][j]=j;for(i=1;i<=m;i++)for(j=1;j<=n;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[m][n]}
+function similar(a,b){
+var na=norm(a),nb=norm(b);
+if(!na||!nb)return false;
+if(na===nb)return true;
+if(Math.min(na.length,nb.length)<=3)return false;
+var maxLen=Math.max(na.length,nb.length),limit=maxLen<=6?1:Math.min(4,Math.round(maxLen*0.2));
+if(lev(na,nb)<=limit)return true;
+var ta=na.split(" ").filter(function(w){return w.length>=3}),tb=nb.split(" ").filter(Boolean);
+if(!ta.length||ta.length<Math.max(1,Math.floor(tb.length*0.6)))return false;
+var hit=ta.filter(function(w){return nb.indexOf(w)>-1}).length;
+return hit/ta.length>=0.7}
+function typeQuiz(){
+keyNext=null;
+var a=$("app");a.innerHTML="";
+if(!S.list.length){a.appendChild(el("p","sub","Voor dit onderdeel zijn er geen vragen."));return}
+if(S.i>=S.list.length){done(a);return}
+var q=S.list[S.i];
+var bar=el("div","bar");var bi=el("i");bi.style.width=(S.i/S.list.length*100)+"%";bar.appendChild(bi);a.appendChild(bar);
+var c=el("div","card");c.appendChild(el("div","tag",cur.T[q[0]]+" · vraag "+(S.i+1)+" van "+S.list.length));
+c.appendChild(el("div","q",q[1]));
+if(/welk/i.test(q[1])){var kk=el("div","keus");kk.appendChild(el("b","","Kies uit: "));kk.appendChild(document.createTextNode(sh([q[2],q[3],q[4],q[5]]).join("  ·  ")));c.appendChild(kk)}
+var inp=el("input","inp");inp.type="text";inp.placeholder="Typ je antwoord";inp.setAttribute("autocomplete","off");inp.setAttribute("aria-label","Je antwoord");c.appendChild(inp);
+var acc=el("div","acc");acc.setAttribute("aria-label","Speciale letters");
+"é è ê ë à â ç ô î ï ù û œ".split(" ").forEach(function(ch){
+var ab=el("button","accb",ch);ab.type="button";ab.tabIndex=-1;ab.setAttribute("aria-label","Voeg "+ch+" toe");
+ab.onmousedown=function(e){e.preventDefault()};
+ab.onclick=function(){
+if(ans)return;
+var s=inp.selectionStart,v=inp.value;
+if(s===null||s===undefined){inp.value=v+ch}
+else{inp.value=v.slice(0,s)+ch+v.slice(inp.selectionEnd);inp.focus();inp.setSelectionRange(s+1,s+1)}
+};
+acc.appendChild(ab)});
+c.appendChild(acc);
+var b=el("button","btn","Controleer");c.appendChild(b);
+var ans=false;
+function check(){
+if(ans)return;
+var v=inp.value.trim();
+if(!v){inp.focus();return}
+ans=true;inp.disabled=true;b.disabled=true;b.style.display="none";acc.style.display="none";
+var fr=!!(cur&&cur.id==="fr");
+var exact=fr?strictNorm(v)===strictNorm(q[2]):norm(v)===norm(q[2]);var near=!exact&&similar(v,q[2]);var ok=fr?exact:(exact||near);
+note(q[0],ok);
+if(ok)S.ok++;else S.wrong.push(q);
+c.appendChild(el("div","why"+(ok?"":" bad"),(exact?"Juist. ":(ok?"Juist, je antwoord lijkt sterk op het juiste antwoord ("+q[2]+"). ":"Niet juist. "+(fr&&near?"Let op de spelling. ":"")+"Het juiste antwoord is: "+q[2]+". "))+q[6]));
+var n=el("button","btn",S.i+1>=S.list.length?"Resultaat bekijken":"Volgende");n.style.marginTop="14px";
+function next(){S.i++;typeQuiz()}
+n.onclick=next;keyNext=next;c.appendChild(n);
+c.appendChild(el("div","hint","Druk op Enter voor de volgende vraag."))}
+b.onclick=check;inp.onkeydown=function(e){if(e.key==="Enter")check()};
+a.appendChild(c);setTimeout(function(){if(!ans)inp.focus()},0)}
+function note(t,ok){if(!S.th)S.th={};var r=S.th[t]||(S.th[t]={n:0,ok:0});r.n++;if(ok)r.ok++}
+function summary(){
+if(!S.th||!cur)return null;
+var rows=cur.T.map(function(n,i){var r=S.th[i];return r&&r.n?{i:i,n:n,nn:r.n,ok:r.ok,pct:r.ok/r.n}:null}).filter(Boolean);
+if(!rows.length)return null;
+var best=null,worst=null;
+rows.forEach(function(r){
+if(r.pct>0&&(!best||r.pct>best.pct||(r.pct===best.pct&&r.ok>best.ok)))best=r;
+if(r.pct<1&&(!worst||r.pct<worst.pct||(r.pct===worst.pct&&r.ok<worst.ok)))worst=r});
+return {best:best,worst:worst}}
+function done(a){
+keyNext=null;
+var c=el("div","card");c.appendChild(el("div","tag","Klaar"));
+c.appendChild(el("div","score",S.ok+" / "+S.list.length));
+c.appendChild(el("p","",S.wrong.length?"Bekijk hieronder wat je nog moet herhalen.":"Alles juist, goed gedaan."));
+var sm=summary();
+if(sm){
+if(sm.best&&(!sm.worst||sm.worst.i!==sm.best.i))c.appendChild(el("div","why","Sterk in: "+sm.best.n+" ("+sm.best.ok+" van "+sm.best.nn+" juist)."));
+else if(!sm.best)c.appendChild(el("div","why","Nog geen sterk onderdeel deze ronde."));
+if(sm.worst){var w=el("div","why","Minder sterk: "+sm.worst.n+" ("+sm.worst.ok+" van "+sm.worst.nn+" juist). Oefen dit onderdeel nog wat meer.");w.style.marginTop="8px";c.appendChild(w);
+var pw=el("button","btn ghost","Oefen "+sm.worst.n+" nog eens");pw.style.marginTop="10px";pw.onclick=function(){sel=[sm.worst.i];S={list:sh(cur.Q.filter(function(q){return q[0]===sm.worst.i})),i:0,ok:0,wrong:[]};quiz()};c.appendChild(pw)}}
+if(S.wrong.length){var u=el("ul");S.wrong.forEach(function(q){u.appendChild(el("li","",q[1]+" Antwoord: "+q[2]+"."))});c.appendChild(u)}
+var r=el("div","row");
+var b1=el("button","btn","Opnieuw");b1.onclick=start;r.appendChild(b1);
+if(S.wrong.length){var b2=el("button","btn ghost","Enkel foute vragen oefenen");b2.onclick=function(){S={list:sh(S.wrong),i:0,ok:0,wrong:[]};quiz()};r.appendChild(b2)}
+c.appendChild(r);a.appendChild(c)}
+function cards(){
+keyNext=null;
+var a=$("app");a.innerHTML="";
+if(!S.list.length){a.appendChild(el("p","sub","Voor dit onderdeel zijn er geen flitskaarten."));return}
+var f=S.list[S.i];
+var bar=el("div","bar");var bi=el("i");bi.style.width=((S.i+1)/S.list.length*100)+"%";bar.appendChild(bi);a.appendChild(bar);
+var c=el("div","card fc");c.appendChild(el("div","tag",cur.T[f[0]]+" · kaart "+(S.i+1)+" van "+S.list.length));
+c.appendChild(el("div","",S.flip?f[2]:f[1]));
+c.appendChild(el("small","",S.flip?"Tik om het begrip te zien":"Tik om de uitleg te zien"));
+c.onclick=function(){S.flip=!S.flip;cards()};a.appendChild(c);
+var r=el("div","row");
+var p=el("button","btn ghost","Vorige");p.onclick=function(){S.i=(S.i-1+S.list.length)%S.list.length;S.flip=false;cards()};
+var n=el("button","btn","Volgende");n.onclick=function(){S.i=(S.i+1)%S.list.length;S.flip=false;cards()};
+var s=el("button","btn ghost","Door elkaar");s.onclick=function(){S.list=sh(S.list);S.i=0;S.flip=false;cards()};
+r.appendChild(p);r.appendChild(n);r.appendChild(s);a.appendChild(r)}
+
+var B=null,pollT=null;
+function stopPoll(){if(pollT){clearInterval(pollT);pollT=null}}
+function subj(id){for(var i=0;i<SUBJECTS.length;i++)if(SUBJECTS[i].id===id)return SUBJECTS[i];return null}
+function qOf(qid){var p=String(qid).split(":"),s=subj(p[0]);if(!s)return null;return s.Q[parseInt(p[1],10)]||null}
+function api(path,body){return fetch(path,{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(!r.ok)throw new Error((j&&j.error)||"error");return j})})}
+function getState(code,pid){var u="/api/battle/state?code="+encodeURIComponent(code);if(pid)u+="&pid="+encodeURIComponent(pid);return fetch(u,{credentials:"same-origin",cache:"no-store"}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(!r.ok)throw new Error((j&&j.error)||"error");return j})})}
+function errText(e){var m={not_found:"Deze code bestaat niet.",full:"Deze battle is vol.",started:"Deze battle is al begonnen.",invalid_name:"Kies een andere naam.",not_host:"Alleen de host kan dit doen.",busy:"Probeer het zo opnieuw.",not_playing:"Deze battle is niet bezig.",not_member:"Je hoort niet bij deze battle.",not_revealed:"Eerst moet iedereen antwoorden."};return m[(e&&e.message)||""]||"Er ging iets mis. Probeer opnieuw."}
+function showErr(e){var a=$("app"),w=el("div","warn",errText(e));a.insertBefore(w,a.firstChild)}
+function saveBattle(code,pid){try{localStorage.setItem("battle",JSON.stringify({code:code,pid:pid}))}catch(e){}}
+function savedBattle(){try{var v=JSON.parse(localStorage.getItem("battle")||"null");return v&&v.code&&v.pid?v:null}catch(e){return null}}
+function iAm(s){for(var i=0;i<s.players.length;i++)if(s.players[i].pid===B.pid)return s.players[i];return null}
+function iAnswered(s){var me=iAm(s);return !!(me&&me.answered)||B.answeredRound===s.round}
+function isHost(s){return !!(s.players[0]&&s.players[0].pid===B.pid)}
+function fillScores(box,s){box.innerHTML="";s.players.forEach(function(p){var r=el("div","sbr"+(p.pid===B.pid?" me":""));var host=s.players[0]&&p.pid===s.players[0].pid;r.appendChild(el("span","sbn",p.name+(p.pid===B.pid?" (jij)":"")+(host?" · host":"")));r.appendChild(el("b","",String(p.score)));box.appendChild(r)})}
+function scoreBox(s){var b=el("div","sb");b.id="sb";fillScores(b,s);return b}
+function screenOf(s){if(s.status==="lobby")return "lobby";if(s.status==="playing")return s.revealed?"reveal":(iAnswered(s)?"wait":"play");return "end"}
+function updateLive(s){B.state=s;if(!iAm(s)){kickedUI(s);return}if($("sb"))fillScores($("sb"),s);
+var screen=screenOf(s);
+var sig=screen+"|"+s.round+"|"+s.mode+"|"+s.players.map(function(p){return p.pid}).join(",");
+if(B.sig===sig)return;
+B.sig=sig;B.screen=screen;B.round=s.round;
+if(screen==="lobby")lobbyUI(s);else if(screen==="play")playUI(s);else if(screen==="wait")waitUI(s);else if(screen==="reveal")revealUI(s);else doneUI(s)}
+function poll(){stopPoll();pollT=setInterval(function(){if(!B)return;getState(B.code,B.pid).then(updateLive).catch(function(){})},1200)}
+function battleView(s){B.screen="";B.round=-1;B.sig="";updateLive(s)}
+function battleHome(){
+stopPoll();keyNext=null;var a=$("app");a.innerHTML="";
+var top=el("div","row");var back=el("button","tab","← Vakken");back.onclick=menu;top.appendChild(back);a.appendChild(top);
+var c=el("div","card");c.appendChild(el("div","tag","Live battle"));
+if(cur){c.appendChild(el("p","","Je speelt "+cur.naam+" met de onderdelen die je hierboven koos."));var mk=el("button","btn","Maak een battle");mk.onclick=createBattle;c.appendChild(mk)}
+else c.appendChild(el("p","","Kies eerst een vak, of doe mee met een code."));
+c.appendChild(el("div","hint","Iedere speler krijgt dezelfde vragen."));a.appendChild(c);
+var sv=savedBattle();
+if(sv){var rc=el("div","card");rc.appendChild(el("div","tag","Verder spelen"));var rb=el("button","btn ghost","Ga verder met battle "+sv.code);rb.onclick=function(){resumeBattle(sv)};rc.appendChild(rb);a.appendChild(rc)}
+var j=el("div","card");j.appendChild(el("div","tag","Meedoen"));j.appendChild(el("div","q","Vul de code in."));
+var inp=el("input","inp");inp.placeholder="Code, bijvoorbeeld K7PM2";inp.maxLength=8;inp.setAttribute("aria-label","Battle-code");j.appendChild(inp);
+var b=el("button","btn","Doe mee");
+b.onclick=function(){var code=inp.value.trim().toUpperCase();if(code.length<4){inp.focus();return}joinOrResume(code)};
+inp.onkeydown=function(e){if(e.key==="Enter")b.onclick()};
+j.appendChild(b);a.appendChild(j)}
+function resumeBattle(sv){getState(sv.code,sv.pid).then(function(s){B={code:sv.code,pid:sv.pid,screen:"",round:-1,answeredRound:-1,state:s};cur=subj(s.subject)||cur;battleView(s);poll()}).catch(function(e){try{localStorage.removeItem("battle")}catch(x){};showErr(e)})}
+function createBattle(){
+if(!cur)return;
+var pool=cur.Q.map(function(q,i){return {q:q,i:i}}).filter(function(x){return sel.indexOf(x.q[0])>-1}).map(function(x){return cur.id+":"+x.i});
+if(!pool.length){showErr({message:"empty"});return}
+var qids=sh(pool).slice(0,Math.min(10,pool.length));
+api("/api/battle/create",{name:user,subject:cur.id,qids:qids}).then(function(r){B={code:r.state.code,pid:r.pid,screen:"",round:-1,answeredRound:-1,state:r.state};saveBattle(B.code,B.pid);battleView(r.state);poll()}).catch(showErr)}
+function joinOrResume(code){
+var sv=savedBattle(),pid=(sv&&sv.code===code)?sv.pid:null;
+api("/api/battle/join",{code:code,name:user,pid:pid}).then(function(r){B={code:r.state.code,pid:r.pid,screen:"",round:-1,answeredRound:-1,state:r.state};cur=subj(r.state.subject)||cur;saveBattle(B.code,B.pid);battleView(r.state);poll()}).catch(showErr)}
+function copyText(t,b){function done(){b.textContent="Gekopieerd"}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,function(){window.prompt("Kopieer de link:",t)})}else window.prompt("Kopieer de link:",t)}
+function lobbyMode(m){if(!B)return;api("/api/battle/mode",{code:B.code,pid:B.pid,mode:m}).then(function(r){B.screen="";B.round=-1;updateLive(r.state)}).catch(showErr)}
+function kickedUI(s){
+B.state=s;B.screen="kicked";stopPoll();keyNext=null;var a=$("app");a.innerHTML="";
+var c=el("div","card");c.appendChild(el("div","tag","Battle"));c.appendChild(el("div","q","De host heeft je uit deze battle gezet."));
+var b=el("button","btn","Terug naar het vak");b.onclick=function(){try{localStorage.removeItem("battle")}catch(e){}var sv=subj(s.subject);if(sv)openSubject(sv);else menu()};c.appendChild(b);a.appendChild(c)}
+function lobbyUI(s){
+B.state=s;B.screen="lobby";B.round=s.round;keyNext=null;var a=$("app");a.innerHTML="";
+var c=el("div","card");c.appendChild(el("div","tag","Wachtruimte"));c.appendChild(el("div","q","Battle-code: "+s.code));
+var link=location.origin+location.pathname+"?battle="+s.code;
+var l=el("div","keus");l.appendChild(el("b","","Deel deze link: "));l.appendChild(document.createTextNode(link));c.appendChild(l);
+var cp=el("button","btn ghost","Kopieer link");cp.onclick=function(){copyText(link,cp)};c.appendChild(cp);
+c.appendChild(el("div","hint","Juist antwoord = 10 punten. Elke seconde later kost 1 punt, tot minimum 3."));
+if(isHost(s)){c.appendChild(el("div","hint","Kies de manier van spelen:"));var mr=el("div","row");[ ["quiz","Meerkeuzevragen"],["type","Zelf typen"] ].forEach(function(m){var mb=el("button","chip",m[1]);mb.setAttribute("aria-pressed",s.mode===m[0]);mb.onclick=function(){lobbyMode(m[0])};mr.appendChild(mb)});c.appendChild(mr)}
+else c.appendChild(el("div","hint","Manier: "+(s.mode==="type"?"Zelf typen":"Meerkeuzevragen")));
+a.appendChild(c);
+var p=el("div","card");p.appendChild(el("div","tag","Spelers"));
+var list=el("div","sb");s.players.forEach(function(pl){var r=el("div","sbr"+(pl.pid===B.pid?" me":""));r.appendChild(el("span","sbn",pl.name+(pl.pid===B.pid?" (jij)":"")+(s.players[0]&&pl.pid===s.players[0].pid?" · host":"")));
+if(isHost(s)&&pl.pid!==B.pid){var kb=el("button","btn ghost","Verwijder");kb.style.padding="4px 10px";kb.onclick=function(){kb.disabled=true;api("/api/battle/kick",{code:B.code,pid:B.pid,target:pl.pid}).then(function(r){B.screen="";B.round=-1;updateLive(r.state)}).catch(function(e){kb.disabled=false;showErr(e)})};r.appendChild(kb)}
+else r.appendChild(el("b","",String(pl.score)));
+list.appendChild(r)});
+p.appendChild(list);a.appendChild(p);
+if(isHost(s)){var st=el("button","btn","Start de battle");st.onclick=function(){st.disabled=true;api("/api/battle/start",{code:B.code,pid:B.pid}).then(function(r){B.screen="";B.round=-1;updateLive(r.state);poll()}).catch(function(e){st.disabled=false;showErr(e)})};a.appendChild(st)}
+else a.appendChild(el("div","hint","Wacht tot de host op Start drukt."))}
+var ACCENT="é è ê ë à â ç ô î ï ù û œ".split(" ");
+function accentBar(inp,locked){
+var acc=el("div","acc");acc.setAttribute("aria-label","Speciale letters");
+ACCENT.forEach(function(ch){var ab=el("button","accb",ch);ab.type="button";ab.tabIndex=-1;ab.setAttribute("aria-label","Voeg "+ch+" toe");
+ab.onmousedown=function(e){e.preventDefault()};
+ab.onclick=function(){if(locked())return;var s=inp.selectionStart,v=inp.value;if(s===null||s===undefined){inp.value=v+ch}else{inp.value=v.slice(0,s)+ch+v.slice(inp.selectionEnd);inp.focus();inp.setSelectionRange(s+1,s+1)}};
+acc.appendChild(ab)});return acc}
+function playUI(s){
+B.state=s;B.screen="play";B.round=s.round;keyNext=null;var a=$("app");a.innerHTML="";a.appendChild(scoreBox(s));
+var idx=s.round,q=qOf(s.qids[idx]);
+if(!q){a.appendChild(el("p","sub","Deze vraag is niet gevonden."));return}
+var bar=el("div","bar");var bi=el("i");bi.style.width=(idx/s.qids.length*100)+"%";bar.appendChild(bi);a.appendChild(bar);
+var c=el("div","card");var sc=subj(s.subject);c.appendChild(el("div","tag",(sc?sc.T[q[0]]:"Battle")+" · vraag "+(idx+1)+" van "+s.qids.length));c.appendChild(el("div","q",q[1]));
+var ans=false,ok=false;
+var cb=el("button","btn","Controleer");cb.style.marginTop="6px";
+function showResult(text,good){
+cb.style.display="none";
+c.appendChild(el("div","why"+(good?"":" bad"),text));
+var n=el("button","btn","Verstuur antwoord");n.style.marginTop="14px";keyNext=null;var busy=false;
+n.onclick=function(){if(busy)return;busy=true;n.disabled=true;api("/api/battle/answer",{code:B.code,pid:B.pid,ok:ok?1:0}).then(function(r){B.answeredRound=idx;B.screen="";B.round=-1;updateLive(r.state);poll()}).catch(function(e){busy=false;n.disabled=false;showErr(e)})};
+keyNext=n.onclick;c.appendChild(n);c.appendChild(el("div","hint","Druk op Enter om je antwoord te versturen."))}
+if(s.mode==="type"){
+if(/welk/i.test(q[1])){var kk=el("div","keus");kk.appendChild(el("b","","Kies uit: "));kk.appendChild(document.createTextNode(sh([q[2],q[3],q[4],q[5]]).join("  ·  ")));c.appendChild(kk)}
+var inp=el("input","inp");inp.type="text";inp.placeholder="Typ je antwoord";inp.setAttribute("autocomplete","off");inp.setAttribute("aria-label","Je antwoord");c.appendChild(inp);
+var acc=accentBar(inp,function(){return ans});c.appendChild(acc);
+var h1=el("div","hint","Typ je antwoord. Snel antwoorden geeft meer punten.");c.appendChild(h1);c.appendChild(cb);
+var checkTyped=function(){
+if(ans)return;
+var v=inp.value.trim();if(!v){inp.focus();return}
+ans=true;inp.disabled=true;acc.style.display="none";h1.style.display="none";
+var fr=!!(cur&&cur.id==="fr");var exact=fr?strictNorm(v)===strictNorm(q[2]):norm(v)===norm(q[2]);var near=!exact&&similar(v,q[2]);ok=fr?exact:(exact||near);
+showResult((exact?"Juist. ":(ok?"Juist, je antwoord lijkt sterk op het juiste antwoord ("+q[2]+"). ":"Niet juist. "+(fr&&near?"Let op de spelling. ":"")+"Het juiste antwoord is: "+q[2]+". "))+q[6],ok)};
+cb.onclick=checkTyped;inp.onkeydown=function(e){if(e.key==="Enter")checkTyped()};
+setTimeout(function(){if(!ans)inp.focus()},0);
+}else{
+var opts=sh([0,1,2,3]),btns=[],pick=null;
+var h2=el("div","hint","Kies een antwoord en druk op Enter of Ctrl. Snel antwoorden geeft meer punten.");
+opts.forEach(function(k){var b=el("button","opt",q[2+k]);btns.push([b,k]);b.onclick=function(){if(ans)return;pick=k;btns.forEach(function(x){x[0].classList.toggle("pick",x[1]===k)});keyNext=confirmMC};c.appendChild(b)});
+c.appendChild(h2);c.appendChild(cb);
+var confirmMC=function(){
+if(ans||pick===null)return;
+ans=true;keyNext=null;
+var got=null;btns.forEach(function(x){x[0].disabled=true;x[0].classList.remove("pick");if(x[1]===0)x[0].classList.add("ok");if(x[1]===pick)got=x[0]});
+ok=pick===0;if(!ok&&got)got.classList.add("bad");
+h2.style.display="none";
+showResult((ok?"Juist. ":"Niet juist. ")+q[6],ok)};
+cb.onclick=confirmMC;
+}
+a.appendChild(c)}
+function waitUI(s){
+B.state=s;B.screen="wait";B.round=s.round;keyNext=null;var a=$("app");a.innerHTML="";a.appendChild(scoreBox(s));
+var c=el("div","card");c.appendChild(el("div","tag","Vraag "+(s.round+1)+" van "+s.qids.length));c.appendChild(el("div","q","Je antwoord is binnen."));
+var list=el("div","sb");s.players.forEach(function(p){var r=el("div","sbr"+(p.pid===B.pid?" me":""));r.appendChild(el("span","sbn",p.name));r.appendChild(el("b","",p.answered?"✓ klaar":"nog niet"));list.appendChild(r)});
+c.appendChild(list);c.appendChild(el("p","","De vraag gaat verder als iedereen heeft geantwoord. Dan zie je wie juist was."));a.appendChild(c)}
+function revealUI(s){
+B.state=s;B.screen="reveal";B.round=s.round;keyNext=null;var a=$("app");a.innerHTML="";a.appendChild(scoreBox(s));
+var q=qOf(s.qids[s.round]);
+var c=el("div","card");c.appendChild(el("div","tag","Vraag "+(s.round+1)+" van "+s.qids.length));
+if(q){c.appendChild(el("div","q",q[1]));c.appendChild(el("div","why","Juist antwoord: "+q[2]+". "+q[6]))}
+var list=el("div","sb");list.style.marginTop="12px";
+c.appendChild(el("div","tag","Snelste antwoorden"));
+var medals=["🥇","🥈","🥉"];
+var order=s.players.slice().sort(function(x,y){return (x.at||0)-(y.at||0)});
+order.forEach(function(p,i){var r=el("div","sbr"+(p.pid===B.pid?" me":""));r.appendChild(el("span","sbn",(i<3?medals[i]+" ":"")+p.name+(p.pid===B.pid?" (jij)":"")));
+var box=el("span","");var v=el("b","",p.ok?"Juist":"Fout");v.style.color=p.ok?"var(--ok)":"var(--bad)";box.appendChild(v);
+if(p.ok){var pt=el("b",""," +"+p.pts+" punten");pt.style.color="var(--ok)";box.appendChild(pt)}
+r.appendChild(box);list.appendChild(r)});
+c.appendChild(list);a.appendChild(c);
+if(isHost(s)){var n=el("button","btn",s.round+1>=s.qids.length?"Bekijk de uitslag":"Volgende vraag");n.onclick=function(){n.disabled=true;api("/api/battle/next",{code:B.code,pid:B.pid}).then(function(r){B.screen="";B.round=-1;updateLive(r.state);poll()}).catch(function(e){n.disabled=false;showErr(e)})};a.appendChild(n);a.appendChild(el("div","hint","Als host druk jij op volgende."))}
+else a.appendChild(el("div","hint","Wacht tot de host op volgende drukt."))}
+function sec(ms){var v=Math.round((Number(ms)||0)/100)/10;return String(v).replace(".",",")+" s"}
+function doneUI(s){
+B.state=s;B.screen="end";stopPoll();keyNext=null;var a=$("app");a.innerHTML="";
+var best=-1,winners=[];s.players.forEach(function(p){if(p.score>best){best=p.score;winners=[p]}else if(p.score===best)winners.push(p)});
+var c=el("div","card");c.appendChild(el("div","tag","Uitslag"));
+var title=winners.length>1?"Gelijkspel.":(winners[0]&&winners[0].pid===B.pid?"Jij wint!":(winners[0]?winners[0].name+" wint.":"Klaar."));
+c.appendChild(el("div","q",title));c.appendChild(scoreBox(s));a.appendChild(c);
+if(s.fastest&&s.fastest.length){var fc=el("div","card");fc.appendChild(el("div","tag","Top 3 snelste spelers"));var fl=el("div","sb");var medals=["🥇","🥈","🥉"];s.fastest.forEach(function(f,i){var r=el("div","sbr"+(f.pid===B.pid?" me":""));r.appendChild(el("span","sbn",medals[i]+" "+f.name));r.appendChild(el("b","",sec(f.ms)));fl.appendChild(r)});fc.appendChild(fl);a.appendChild(fc)}
+var r=el("div","row");
+var nb=el("button","btn","Nieuwe battle");nb.onclick=function(){B=null;battleHome()};r.appendChild(nb);
+var back=el("button","btn ghost","Terug naar het vak");back.onclick=function(){stopPoll();var sv=subj(s.subject);if(sv)openSubject(sv);else menu()};r.appendChild(back);
+a.appendChild(r)}
+
+var calcExpr="",calcDone=false;
+function calcFormat(v){var r=Math.round(v*1e6)/1e6;return String(r).replace(".",",")}
+function calcEval(src){
+var s=String(src).replace(/,/g,".").replace(/×/g,"*").replace(/÷/g,"/").replace(/−/g,"-").replace(/\s+/g,""),i=0;
+function num(){var st=i;while(i<s.length&&/[0-9.]/.test(s[i]))i++;var t=s.slice(st,i);if(!t||t===".")throw new Error("n");var v=parseFloat(t);if(isNaN(v))throw new Error("n");return v}
+function factor(){if(s[i]==="+"){i++;return factor()}if(s[i]==="-"){i++;return -factor()}if(s[i]==="("){i++;var v=sum();if(s[i]!==")")throw new Error("p");i++;return v}return num()}
+function term(){var v=factor();while(s[i]==="*"||s[i]==="/"){var op=s[i++],r=factor();if(op==="/"){if(r===0)throw new Error("d");v=v/r}else v=v*r}return v}
+function sum(){var v=term();while(s[i]==="+"||s[i]==="-"){var op=s[i++],r=term();v=op==="+"?v+r:v-r}return v}
+var out=sum();if(i!==s.length||!isFinite(out))throw new Error("e");return out}
+function calcTry(s){if(!s)return "";try{return calcFormat(calcEval(s))}catch(e){return ""}}
+function calcRender(){var d=$("calcd"),w=$("calcw");if(!d||!w)return;d.textContent=calcExpr||"0";var r=calcExpr?calcTry(calcExpr):"";w.textContent=r&&r!==calcExpr?"= "+r:""}
+(function(){
+var b=$("calcb"),p=$("calc"),g=$("calcg");if(!b||!p||!g)return;
+b.onclick=function(){p.hidden=!p.hidden;b.setAttribute("aria-expanded",p.hidden?"false":"true")};
+g.onclick=function(e){var t=e.target&&e.target.closest?e.target.closest("button"):null;if(!t)return;var c=t.getAttribute("data-c");if(!c)return;
+if(c==="C"){calcExpr="";calcDone=false}
+else if(c==="back"){calcExpr=calcExpr.slice(0,-1)}
+else if(c==="eq"){var r=calcTry(calcExpr);if(r!==""){calcExpr=r;calcDone=true}}
+else{if(calcDone&&/[0-9(]/.test(c))calcExpr="";calcDone=false;calcExpr+=c}
+calcRender()};
+calcRender()})();
+
+var COLKEY="oefen-kleuren";
+function loadCols(){try{var c=JSON.parse(localStorage.getItem(COLKEY)||"null");return c&&typeof c==="object"?c:null}catch(e){return null}}
+function isLight(hex){var h=String(hex||"").replace("#","");if(h.length===3)h=h[0]+h[0]+h[1]+h[1]+h[2]+h[2];if(h.length!==6)return false;var r=parseInt(h.slice(0,2),16),g=parseInt(h.slice(2,4),16),b=parseInt(h.slice(4,6),16);if(isNaN(r)||isNaN(g)||isNaN(b))return false;return (0.299*r+0.587*g+0.114*b)/255>0.62}
+function applyCols(c){var r=document.documentElement.style;["--bg","--acc","--ink","--btnink"].forEach(function(k){r.removeProperty(k)});if(!c)return;if(c.bg)r.setProperty("--bg",c.bg);if(c.acc){r.setProperty("--acc",c.acc);r.setProperty("--btnink",isLight(c.acc)?"#122019":"#fff")}if(c.ink)r.setProperty("--ink",c.ink)}
+function toHex(v){v=String(v||"").trim();if(/^#[0-9a-f]{6}$/i.test(v))return v;var m=v.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i);return m?"#"+m[1]+m[1]+m[2]+m[2]+m[3]+m[3]:"#ffffff"}
+(function(){
+var b=$("colb"),p=$("colp");if(!b||!p)return;
+var bi=$("cbg"),ai=$("cac"),ti=$("cink"),rs=$("creset");
+var saved=loadCols();applyCols(saved);
+function fill(){var d=getComputedStyle(document.documentElement);bi.value=toHex(saved&&saved.bg?saved.bg:d.getPropertyValue("--bg"));ai.value=toHex(saved&&saved.acc?saved.acc:d.getPropertyValue("--acc"));ti.value=toHex(saved&&saved.ink?saved.ink:d.getPropertyValue("--ink"))}
+b.onclick=function(){p.hidden=!p.hidden;b.setAttribute("aria-expanded",p.hidden?"false":"true");if(!p.hidden)fill()};
+function upd(){saved={bg:bi.value,acc:ai.value,ink:ti.value};applyCols(saved);try{localStorage.setItem(COLKEY,JSON.stringify(saved))}catch(e){}}
+[bi,ai,ti].forEach(function(i){i.oninput=upd;i.onchange=upd});
+rs.onclick=function(){saved=null;try{localStorage.removeItem(COLKEY)}catch(e){}applyCols(null);fill()};
+})();
+
+var chatSel=null,chatG=null,chatTimer=null,chatFriends=[],chatDot=null,chatBootRefresh=null,lastUnread=null,toastTimer=null;
+function chatToken(){try{return localStorage.getItem("oefen-token")||""}catch(e){return ""}}
+function chatCall(path,opt){
+var t=chatToken();opt=opt||{};opt.headers=opt.headers||{};
+if(t)opt.headers.Authorization="Bearer "+t;
+if(opt.body&&typeof opt.body==="object"){opt.headers["content-type"]="application/json";opt.body=JSON.stringify(opt.body)}
+return fetch(path,opt).then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(!r.ok){var e=new Error(j&&j.error||"error");e.code=j&&j.error;e.data=j;throw e}return j})})}
+function chatTime(ms){try{return new Date(Number(ms)||Date.now()).toLocaleTimeString("nl-BE",{hour:"2-digit",minute:"2-digit"})}catch(e){return ""}}
+var chatB=$("chatb"),chatP=$("chatp"),chatBody=$("chatbody");
+var chatList,chatReq,chatFriendsBox,chatMsg,chatSent,chatView,chatMsgs,chatWho,chatInput,chatSendB,chatFriendInput,chatFriendB,chatErr;
+var chatGroupsBox,chatNewView,gname,gmembers,gmake,gmsg,chatAddRow,chatAddInp,chatAddBtn;
+if(chatB&&chatP&&chatBody){
+chatDot=$("chatdot");
+chatList=el("div","");chatList.id="chatlist";
+chatFriendInput=el("input","inp");chatFriendInput.placeholder="Naam van je vriend";chatFriendInput.maxLength=20;chatFriendInput.setAttribute("aria-label","Naam van je vriend");
+chatFriendB=el("button","btn","Voeg toe");
+var addRow=el("div","chatrow");addRow.appendChild(chatFriendInput);addRow.appendChild(chatFriendB);
+chatMsg=el("div","warn","");chatMsg.hidden=true;
+chatReq=el("div","chatreq");
+var tag=el("div","tag","Vrienden");
+chatFriendsBox=el("div","sb");
+chatSent=el("div","hint","");
+chatList.appendChild(addRow);chatList.appendChild(chatMsg);chatList.appendChild(chatReq);chatList.appendChild(chatSent);chatList.appendChild(tag);chatList.appendChild(chatFriendsBox);
+var gtag=el("div","tag","Groepen");gtag.style.marginTop="10px";
+chatGroupsBox=el("div","sb");
+chatList.appendChild(gtag);chatList.appendChild(chatGroupsBox);
+chatView=el("div","chatview");chatView.hidden=true;
+var chatHeadEl=el("div","chathead");var back=el("button","btn ghost","←");chatWho=el("b","","");chatHeadEl.appendChild(back);chatHeadEl.appendChild(chatWho);
+chatMsgs=el("div","chatmsgs");
+chatErr=el("div","warn","");chatErr.hidden=true;
+var sendRow=el("div","chatrow");chatInput=el("input","inp");chatInput.placeholder="Typ een bericht";chatInput.maxLength=500;chatInput.setAttribute("aria-label","Bericht");chatSendB=el("button","btn","Stuur");sendRow.appendChild(chatInput);sendRow.appendChild(chatSendB);
+chatAddRow=el("div","chatrow");chatAddRow.hidden=true;
+chatAddInp=el("input","inp");chatAddInp.placeholder="Iemand toevoegen";chatAddInp.maxLength=20;chatAddInp.setAttribute("aria-label","Iemand toevoegen aan de groep");
+chatAddBtn=el("button","btn","+");
+chatAddRow.appendChild(chatAddInp);chatAddRow.appendChild(chatAddBtn);
+chatView.appendChild(chatHeadEl);chatView.appendChild(chatAddRow);chatView.appendChild(chatMsgs);chatView.appendChild(chatErr);chatView.appendChild(sendRow);
+chatNewView=el("div","");chatNewView.hidden=true;
+var nh=el("div","chathead");var nback=el("button","btn ghost","←");nh.appendChild(nback);nh.appendChild(el("b","","Nieuwe groep"));
+gname=el("input","inp");gname.placeholder="Naam van de groep (mag leeg blijven)";gname.maxLength=30;gname.setAttribute("aria-label","Naam van de groep");
+gmembers=el("input","inp");gmembers.placeholder="Namen van je vrienden, met komma's";gmembers.setAttribute("aria-label","Namen van de leden");
+gmsg=el("div","warn","");gmsg.hidden=true;
+gmake=el("button","btn","Maak de groep");
+chatNewView.appendChild(nh);chatNewView.appendChild(gname);chatNewView.appendChild(gmembers);chatNewView.appendChild(gmsg);chatNewView.appendChild(gmake);
+chatNewView.appendChild(el("div","hint","Maximaal 15 leden, jij erbij. Gebruik de namen van hun account."));
+chatBody.appendChild(chatList);chatBody.appendChild(chatNewView);chatBody.appendChild(chatView);
+nback.onclick=function(){chatNewView.hidden=true;chatList.hidden=false;chatRefresh()};
+gmake.onclick=chatCreate;gmembers.onkeydown=function(e){if(e.key==="Enter")chatCreate()};
+chatAddBtn.onclick=chatAddMember;chatAddInp.onkeydown=function(e){if(e.key==="Enter")chatAddMember()};
+var chatPlusBtn=$("chatplus");
+if(chatPlusBtn)chatPlusBtn.onclick=chatNewGroup;
+var toastEl=$("toast");
+if(toastEl)toastEl.onclick=function(){chatToastHide();if(chatP.hidden)chatOpen()};
+back.onclick=function(){chatSel=null;chatView.hidden=true;chatList.hidden=false;chatErr.hidden=true;chatRefresh()};
+chatB.onclick=function(){if(chatP.hidden)chatOpen();else chatClose()};
+chatFriendB.onclick=chatAsk;
+chatFriendInput.onkeydown=function(e){if(e.key==="Enter")chatAsk()};
+chatSendB.onclick=chatSend;
+chatInput.onkeydown=function(e){if(e.key==="Enter")chatSend()};
+function chatOpen(){chatP.hidden=false;chatB.setAttribute("aria-expanded","true");chatSel=null;chatG=null;chatView.hidden=true;chatNewView.hidden=true;chatList.hidden=false;chatAddRow.hidden=true;chatErr.hidden=true;chatRefresh();chatPoll();setTimeout(function(){chatFriendInput.focus()},0)}
+function chatClose(){chatP.hidden=true;chatB.setAttribute("aria-expanded","false");chatStop()}
+function chatStop(){if(chatTimer){clearInterval(chatTimer);chatTimer=null}}
+function chatPoll(){chatStop();chatTimer=setInterval(function(){if(chatP.hidden||document.hidden)return;if(chatSel)chatLoad();else chatRefresh()},4000)}
+function chatToast(t){var e=$("toast");if(!e)return;e.textContent=t;e.hidden=false;if(toastTimer)clearTimeout(toastTimer);toastTimer=setTimeout(function(){e.hidden=true},4000)}
+function chatToastHide(){var e=$("toast");if(e)e.hidden=true;if(toastTimer){clearTimeout(toastTimer);toastTimer=null}}
+function setDot(n){
+if(!chatDot)return;
+var first=lastUnread===null;
+chatDot.textContent=String(n);chatDot.hidden=!n;
+if(!first&&n>lastUnread&&chatP&&chatP.hidden)chatToast(n>1?n+" nieuwe berichten in de chat":"Nieuw bericht in de chat");
+lastUnread=n}
+function chatFlash(t){chatMsg.textContent=t;chatMsg.hidden=false}
+function chatRefresh(){
+if(!chatToken()){setDot(0);chatFriendsBox.innerHTML="";chatReq.innerHTML="";chatSent.textContent="";chatFlash("Log in om te chatten.");return}
+chatCall("/api/social/state").then(function(j){
+chatFriends=j.friends||[];
+var req=j.requests||[],sent=j.sent||[];
+chatReq.innerHTML="";
+req.forEach(function(r){
+var box=el("div","sbr");box.appendChild(el("span","sbn",r.name));
+var btns=el("span","row");btns.style.margin="0";
+var y=el("button","btn","Accepteer");y.style.padding="6px 10px";
+var n=el("button","btn ghost","Weiger");n.style.padding="6px 10px";
+y.onclick=function(){chatReply(r.id,true)};n.onclick=function(){chatReply(r.id,false)};
+btns.appendChild(y);btns.appendChild(n);box.appendChild(btns);chatReq.appendChild(box)});
+chatFriendsBox.innerHTML="";
+if(!chatFriends.length)chatFriendsBox.appendChild(el("div","hint","Nog geen vrienden. Vul de naam van je vriend hierboven in."));
+chatFriends.forEach(function(f){
+var b=el("button","sbr chatfriend");b.type="button";b.appendChild(el("span","sbn",f.name));
+if(f.unread)b.appendChild(el("span","dot",String(f.unread)));
+b.onclick=function(){chatWith(f)};chatFriendsBox.appendChild(b)});
+chatSent.textContent=sent.length?"In afwachting: "+sent.join(", "):"";
+var groups=j.groups||[];
+chatGroupsBox.innerHTML="";
+if(!groups.length)chatGroupsBox.appendChild(el("div","hint","Nog geen groepen. Druk op ＋ om er een te maken."));
+groups.forEach(function(g){
+var b=el("button","sbr chatfriend");b.type="button";b.appendChild(el("span","sbn",g.name+" · "+g.count));
+if(g.unread)b.appendChild(el("span","dot",String(g.unread)));
+b.onclick=function(){chatGroupOpen(g)};chatGroupsBox.appendChild(b)});
+setDot(chatFriends.reduce(function(a,f){return a+(f.unread||0)},0)+req.length+groups.reduce(function(a,g){return a+(g.unread||0)},0));
+}).catch(function(e){if(e.code==="login")chatFlash("Je sessie is verlopen. Log opnieuw in.")})}
+function chatReply(id,accept){chatCall("/api/social/reply",{method:"POST",body:{id:id,accept:accept}}).then(function(){chatRefresh()}).catch(function(){})}
+function chatAsk(){
+var n=chatFriendInput.value.trim();if(!n)return;
+chatFriendB.disabled=true;
+chatCall("/api/social/ask",{method:"POST",body:{name:n}}).then(function(j){chatFriendInput.value="";chatFriendB.disabled=false;chatFlash(j.now?"Jullie zijn nu vrienden.":"Uitnodiging verstuurd naar "+(j.sent||n)+".");chatRefresh()}).catch(function(e){chatFriendB.disabled=false;chatFlash(e.code==="user_not_found"?"Die naam bestaat niet.":e.code==="self"?"Dat is je eigen naam.":e.code==="already"?"Jullie zijn al vrienden.":"Er ging iets mis. Probeer opnieuw.")})}
+function chatWith(f){chatSel=f;chatG=null;chatList.hidden=true;chatNewView.hidden=true;chatView.hidden=false;chatAddRow.hidden=true;chatWho.textContent=f.name;chatMsgs.innerHTML="";chatErr.hidden=true;chatInput.value="";chatLoad();setTimeout(function(){chatInput.focus()},0)}
+function chatNewGroup(){
+if(!chatP.hidden&&!chatNewView.hidden){chatClose();return}
+chatP.hidden=false;chatB.setAttribute("aria-expanded","true");
+chatSel=null;chatG=null;chatList.hidden=true;chatView.hidden=true;chatAddRow.hidden=true;chatNewView.hidden=false;
+gmsg.hidden=true;gname.value="";gmembers.value="";chatPoll();setTimeout(function(){gname.focus()},0)}
+function chatGroupOpen(g){
+chatSel=null;chatG=g;chatList.hidden=true;chatNewView.hidden=true;chatView.hidden=false;
+chatWho.textContent=g.name;chatAddRow.hidden=(g.count||0)>=15;chatMsgs.innerHTML="";chatErr.hidden=true;chatInput.value="";
+chatLoad();setTimeout(function(){chatInput.focus()},0)}
+function chatCreate(){
+var names=gmembers.value.split(",").map(function(s){return s.trim()}).filter(Boolean);
+if(!names.length){gmsg.textContent="Vul minstens één naam in.";gmsg.hidden=false;return}
+if(names.length>14){gmsg.textContent="Maximaal 14 anderen, met jou erbij 15.";gmsg.hidden=false;return}
+gmake.disabled=true;gmsg.hidden=true;
+chatCall("/api/group/create",{method:"POST",body:{name:gname.value,members:names}}).then(function(j){
+gmake.disabled=false;chatNewView.hidden=true;chatList.hidden=false;
+chatRefresh();chatGroupOpen({id:j.group.id,name:j.group.name,count:names.length+1,unread:0})}).catch(function(e){
+gmake.disabled=false;
+gmsg.textContent=e.code==="user_not_found"?("Die naam bestaat niet: "+((e.data&&e.data.name)||"?")+"."):e.code==="empty_group"?"Kies minstens één iemand anders.":"De groep maken lukte niet. Probeer opnieuw.";
+gmsg.hidden=false})}
+function chatAddMember(){
+if(!chatG)return;
+var n=chatAddInp.value.trim();if(!n)return;
+chatAddBtn.disabled=true;chatErr.hidden=true;
+chatCall("/api/group/add",{method:"POST",body:{gid:chatG.id,name:n}}).then(function(){
+chatAddBtn.disabled=false;chatAddInp.value="";chatLoad();chatRefresh()}).catch(function(e){
+chatAddBtn.disabled=false;
+chatErr.textContent=e.code==="full"?"De groep is vol (15 leden).":e.code==="user_not_found"?"Die naam bestaat niet.":"Toevoegen lukte niet. Probeer opnieuw.";chatErr.hidden=false})}
+function chatLoad(){
+if(chatG){
+chatCall("/api/group/chat?gid="+encodeURIComponent(chatG.id)).then(function(j){
+chatWho.textContent=j.name;chatAddRow.hidden=(j.members||[]).length>=15;
+chatMsgs.innerHTML="";
+(j.messages||[]).forEach(function(m){var d=el("div","msg"+(m.mine?" me":""));if(!m.mine)d.appendChild(el("b","msgname",m.name));d.appendChild(document.createTextNode(m.body));d.appendChild(el("small","",chatTime(m.created)));chatMsgs.appendChild(d)});
+chatMsgs.scrollTop=chatMsgs.scrollHeight;
+chatRefresh()}).catch(function(){chatErr.textContent="De groepschat werkt nu niet. Probeer opnieuw.";chatErr.hidden=false});
+return}
+if(!chatSel)return;
+chatCall("/api/social/chat?with="+encodeURIComponent(chatSel.id)).then(function(j){
+chatMsgs.innerHTML="";
+(j.messages||[]).forEach(function(m){var d=el("div","msg"+(m.mine?" me":""));d.appendChild(document.createTextNode(m.body));d.appendChild(el("small","",chatTime(m.created)));chatMsgs.appendChild(d)});
+chatMsgs.scrollTop=chatMsgs.scrollHeight;
+chatRefresh()}).catch(function(){chatErr.textContent="De chat werkt nu niet. Probeer opnieuw.";chatErr.hidden=false})}
+function chatSend(){
+var v=chatInput.value.trim();if(!v||(!chatSel&&!chatG))return;
+chatSendB.disabled=true;chatErr.hidden=true;
+var req=chatG?chatCall("/api/group/send",{method:"POST",body:{gid:chatG.id,body:v}}):chatCall("/api/social/send",{method:"POST",body:{to:chatSel.id,body:v}});
+req.then(function(){chatInput.value="";chatSendB.disabled=false;chatLoad()}).catch(function(e){chatSendB.disabled=false;chatErr.textContent=(e.code==="not_friend"||e.code==="not_member")?"Je zit niet meer in deze chat.":"Bericht niet verstuurd. Probeer opnieuw.";chatErr.hidden=false})}
+setInterval(function(){if(!chatToken()||!chatP.hidden||document.hidden)return;chatCall("/api/social/state").then(function(j){setDot((j.friends||[]).reduce(function(a,f){return a+(f.unread||0)},0)+(j.requests||[]).length)}).catch(function(){})},20000);
+chatBootRefresh=chatRefresh;
+}
+
+boot();
