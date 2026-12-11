@@ -448,6 +448,17 @@ if(t)opt.headers.Authorization="Bearer "+t;
 if(opt.body&&typeof opt.body==="object"){opt.headers["content-type"]="application/json";opt.body=JSON.stringify(opt.body)}
 return fetch(path,opt).then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(!r.ok){var e=new Error(j&&j.error||"error");e.code=j&&j.error;e.data=j;throw e}return j})})}
 function chatTime(ms){try{return new Date(Number(ms)||Date.now()).toLocaleTimeString("nl-BE",{hour:"2-digit",minute:"2-digit"})}catch(e){return ""}}
+function trimUrl(u){var t=u;while(t.length&&/[.,;:!?)]$/.test(t))t=t.slice(0,-1);return t}
+function linkify(text){
+var frag=document.createDocumentFragment();var s=String(text||"");var re=/(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi;var last=0,m;
+while((m=re.exec(s))){
+if(m.index>last)frag.appendChild(document.createTextNode(s.slice(last,m.index)));
+var shown=trimUrl(m[0]);var href=/^www\./i.test(shown)?"https://"+shown:shown;
+var a=el("a","msgurl",shown);a.href=href;a.target="_blank";a.rel="noopener noreferrer";frag.appendChild(a);
+last=m.index+shown.length
+}
+if(last<s.length)frag.appendChild(document.createTextNode(s.slice(last)));
+return frag}
 var chatB=$("chatb"),chatP=$("chatp"),chatBody=$("chatbody");
 var chatList,chatReq,chatFriendsBox,chatMsg,chatSent,chatView,chatMsgs,chatWho,chatInput,chatSendB,chatFriendInput,chatFriendB,chatErr;
 var chatGroupsBox,chatNewView,gname,gmembers,gmake,gmsg,chatAddRow,chatAddInp,chatAddBtn;
@@ -678,7 +689,7 @@ chatSig=gsig;
 var gstick=chatStick||(chatMsgs.scrollHeight-chatMsgs.scrollTop-chatMsgs.clientHeight<80);var gtop=chatMsgs.scrollTop;chatStick=false;
 chatMsgs.innerHTML="";
 var lastOwnG=null,lastSeenNames=[];
-(j.messages||[]).forEach(function(m){var d=el("div","msg"+(m.mine?" me":""));if(!m.mine)d.appendChild(el("b","msgname",m.name));if(m.body)d.appendChild(document.createTextNode(m.body));if(m.photo)d.appendChild(photoElement(m.photo));d.appendChild(el("small","",chatTime(m.created)));if(m.mine){lastOwnG=d;lastSeenNames=m.seenNames||[]}chatMsgs.appendChild(d)});
+(j.messages||[]).forEach(function(m){var d=el("div","msg"+(m.mine?" me":""));if(!m.mine)d.appendChild(el("b","msgname",m.name));if(m.body)d.appendChild(linkify(m.body));if(m.photo)d.appendChild(photoElement(m.photo));d.appendChild(el("small","",chatTime(m.created)));if(m.mine){lastOwnG=d;lastSeenNames=m.seenNames||[]}chatMsgs.appendChild(d)});
 if(lastOwnG){var st="✓ Verzonden";if(lastSeenNames.length){var ns=lastSeenNames.slice(0,3).join(", ");var rest=lastSeenNames.length-3;if(rest>0)ns+=" en "+rest+(rest===1?" ander":" anderen");st="✓✓ Gezien door "+ns}var sm=el("small","msgstate",st);if(lastSeenNames.length>3)sm.title=lastSeenNames.join(", ");lastOwnG.appendChild(sm)}
 chatMsgs.scrollTop=gstick?chatMsgs.scrollHeight:gtop;
 chatRefresh()}).catch(function(){chatErr.textContent="De groepschat werkt nu niet. Probeer opnieuw.";chatErr.hidden=false});
@@ -691,7 +702,7 @@ chatSig=fsig;
 var fstick=chatStick||(chatMsgs.scrollHeight-chatMsgs.scrollTop-chatMsgs.clientHeight<80);var ftop=chatMsgs.scrollTop;chatStick=false;
 chatMsgs.innerHTML="";
 var lastOwn=null,lastSeen=false;
-(j.messages||[]).forEach(function(m){var d=el("div","msg"+(m.mine?" me":""));if(m.body)d.appendChild(document.createTextNode(m.body));if(m.photo)d.appendChild(photoElement(m.photo));d.appendChild(el("small","",chatTime(m.created)));if(m.mine){lastOwn=d;lastSeen=!!m.seen}chatMsgs.appendChild(d)});
+(j.messages||[]).forEach(function(m){var d=el("div","msg"+(m.mine?" me":""));if(m.body)d.appendChild(linkify(m.body));if(m.photo)d.appendChild(photoElement(m.photo));d.appendChild(el("small","",chatTime(m.created)));if(m.mine){lastOwn=d;lastSeen=!!m.seen}chatMsgs.appendChild(d)});
 if(lastOwn)lastOwn.appendChild(el("small","msgstate",lastSeen?"✓✓ Gezien door "+(j.name||chatSel.name):"✓ Verzonden"));
 chatMsgs.scrollTop=fstick?chatMsgs.scrollHeight:ftop;
 chatRefresh()}).catch(function(){chatErr.textContent="De chat werkt nu niet. Probeer opnieuw.";chatErr.hidden=false})}
