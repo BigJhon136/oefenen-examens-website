@@ -600,5 +600,21 @@ req.then(function(){chatInput.value="";chatSendB.disabled=false;chatLoad()}).cat
 setInterval(function(){if(!chatToken()||!chatP.hidden||document.hidden)return;chatCall("/api/social/state").then(function(j){setDot((j.friends||[]).reduce(function(a,f){return a+(f.unread||0)},0)+(j.requests||[]).length)}).catch(function(){})},20000);
 chatBootRefresh=chatRefresh;
 }
+var BUILD=(function(){var s=document.querySelector('script[src*="data/app.js"]');var m=s&&s.src.match(/[?&]v=([0-9]+)/);return m?m[1]:"0"})();
+var updBox=el("div","update");updBox.id="updatebox";updBox.hidden=true;
+var updText=el("div","");updText.appendChild(el("b","","Er is een update."));updText.appendChild(el("small","","Herlaad de pagina om de nieuwe versie te gebruiken."));
+var updBtn=el("button","btn","Herlaad");updBtn.onclick=function(){location.reload()};
+var updDismissed=false;
+var updX=el("button","btn ghost","×");updX.setAttribute("aria-label","Sluit de melding");updX.onclick=function(){updDismissed=true;updBox.hidden=true};
+updBox.appendChild(updText);updBox.appendChild(updBtn);updBox.appendChild(updX);
+document.body.appendChild(updBox);
+function checkUpdate(){
+fetch("/?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.text()}).then(function(html){
+var m=html.match(/data\/app\.js\?v=([0-9]+)/);
+if(!m)return;
+if(m[1]!==BUILD&&!updDismissed)updBox.hidden=false
+}).catch(function(){})}
+setTimeout(checkUpdate,8000);
+setInterval(checkUpdate,60000);
 
 boot();
