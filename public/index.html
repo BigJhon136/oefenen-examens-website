@@ -89,7 +89,11 @@ ul{padding-left:20px}
 .update b{display:block;font-size:.95rem}
 .update small{color:var(--mute)}
 .msgname{display:block;font-size:.72rem;color:var(--acc);font-weight:600;margin-bottom:2px}
-.chatp{position:fixed;left:50%;transform:translateX(-50%);bottom:56px;z-index:21;width:380px;max-width:calc(100vw - 20px);max-height:72vh;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 8px 26px rgba(0,0,0,.2)}
+.chatp{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:21;width:380px;max-width:calc(100vw - 20px);max-height:72vh;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 8px 26px rgba(0,0,0,.2)}
+.chatbar{display:none}
+.chatpanelhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}
+.chatpanelhead h2{margin:0}
+.chatpanelhead .btn{padding:2px 8px}
 .chatp[hidden]{display:none}
 .chatp h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--acc);margin:0 0 8px}
 .chatrow{display:flex;gap:8px;align-items:center;margin:0 0 10px}
@@ -186,7 +190,7 @@ ul{padding-left:20px}
 </div>
 <div id="toast" class="toast" hidden></div>
 <aside id="chatp" class="chatp" hidden aria-label="Chat">
-<h2>Chat</h2>
+<div class="chatpanelhead"><h2>Chat</h2><span class="row" style="margin:0"><button id="chatnew" type="button" class="btn ghost" aria-label="Nieuwe groep" title="Nieuwe groep">＋</button><button id="chatclose" type="button" class="btn ghost" aria-label="Chat sluiten" title="Chat sluiten">×</button></span></div>
 <div id="chatbody"></div>
 </aside>
 <script src="data/nw.js"></script>
@@ -197,6 +201,6 @@ ul{padding-left:20px}
 <script src="data/nl.js"></script>
 <script src="data/fr.js"></script>
 <script src="data/subjects.js"></script>
-<script src="data/app.js?v=32"></script>
+<script src="data/app.js?v=33"></script>
 </body>
 </html>

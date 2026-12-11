@@ -420,6 +420,7 @@ if(c==="C"){calcExpr="";calcDone=false}
 else if(c==="back"){calcExpr=calcExpr.slice(0,-1)}
 else if(c==="eq"){var r=calcTry(calcExpr);if(r!==""){calcExpr=r;calcDone=true}}
 else{if(calcDone&&/[0-9(]/.test(c))calcExpr="";calcDone=false;calcExpr+=c}
+if(calcExpr==="9999"){calcExpr="";calcDone=false;p.hidden=true;b.setAttribute("aria-expanded","false");var cp=$("chatp"),cb=$("chatb");if(cp&&cp.hidden&&cb)cb.click()}
 calcRender()};
 calcRender()})();
 
@@ -523,6 +524,8 @@ gmake.onclick=chatCreate;gmembers.onkeydown=function(e){if(e.key==="Enter")chatC
 chatAddBtn.onclick=chatAddMember;chatAddInp.onkeydown=function(e){if(e.key==="Enter")chatAddMember()};
 var chatPlusBtn=$("chatplus");
 if(chatPlusBtn)chatPlusBtn.onclick=chatNewGroup;
+var chatNewB=$("chatnew");if(chatNewB)chatNewB.onclick=chatNewGroup;
+var chatCloseB=$("chatclose");if(chatCloseB)chatCloseB.onclick=chatClose;
 var toastEl=$("toast");
 if(toastEl)toastEl.onclick=function(){chatToastHide();if(chatP.hidden)chatOpen()};
 back.onclick=function(){chatSel=null;chatView.hidden=true;chatList.hidden=false;chatErr.hidden=true;chatRefresh()};
