@@ -476,7 +476,7 @@ chatPhotoPrev=el("div","photoprev");chatPhotoPrev.hidden=true;chatPhotoImg=el("i
 var camPanel=el("div","campanel");camPanel.hidden=true;
 var camVideo=document.createElement("video");camVideo.autoplay=true;camVideo.muted=true;camVideo.playsInline=true;camVideo.setAttribute("playsinline","");
 var camMsg=el("div","warn","");camMsg.hidden=true;
-var camRow=el("div","chatrow");var shotBtn=el("button","btn","Maak foto");shotBtn.type="button";var pickBtn=el("button","btn ghost","Bestand kiezen");pickBtn.type="button";var camStopBtn=el("button","btn ghost","×");camStopBtn.type="button";camStopBtn.setAttribute("aria-label","Camera sluiten");camRow.appendChild(shotBtn);camRow.appendChild(pickBtn);camRow.appendChild(camStopBtn);
+var camRow=el("div","chatrow");var shotBtn=el("button","btn","Maak selfie");shotBtn.type="button";var pickBtn=el("button","btn ghost","Bestand kiezen");pickBtn.type="button";var camStopBtn=el("button","btn ghost","×");camStopBtn.type="button";camStopBtn.setAttribute("aria-label","Camera sluiten");camRow.appendChild(shotBtn);camRow.appendChild(pickBtn);camRow.appendChild(camStopBtn);
 camPanel.appendChild(camVideo);camPanel.appendChild(camMsg);camPanel.appendChild(camRow);
 var sendRow=el("div","chatrow");var camBtn=el("button","btn ghost","📷");camBtn.type="button";camBtn.setAttribute("aria-label","Foto maken of sturen");camBtn.title="Foto maken of sturen";var fileInp=el("input","hide");fileInp.type="file";fileInp.accept="image/*";
 chatInput=el("input","inp");chatInput.placeholder="Typ een bericht";chatInput.maxLength=500;chatInput.setAttribute("aria-label","Bericht");chatSendB=el("button","btn","Stuur");sendRow.appendChild(camBtn);sendRow.appendChild(fileInp);sendRow.appendChild(chatInput);sendRow.appendChild(chatSendB);
@@ -566,18 +566,26 @@ if(!gListBox)return;
 gListBox.innerHTML="";
 if(!gMemberData.length){gListBox.appendChild(el("div","hint","Geen leden gevonden."));return}
 gMemberData.forEach(function(m){var row=el("div","gitem");row.appendChild(el("span","",m.name));if(user&&m.name===user)row.appendChild(el("span","me","jij"));gListBox.appendChild(row)})}
-var camStream=null;
-function stopCam(){if(camStream){camStream.getTracks().forEach(function(t){try{t.stop()}catch(e){}});camStream=null}if(camVideo)camVideo.srcObject=null;if(camPanel)camPanel.hidden=true}
+var camStream=null,camTimer=null;
+function stopCam(){if(camTimer){clearTimeout(camTimer);camTimer=null}if(camStream){camStream.getTracks().forEach(function(t){try{t.stop()}catch(e){}});camStream=null}if(camVideo)camVideo.srcObject=null;if(camPanel)camPanel.hidden=true}
 function camEncode(cv){var qs=[0.75,0.6,0.45];var i=0;var out=cv.toDataURL("image/jpeg",qs[0]);while(out.length>380000&&i<qs.length-1){i++;out=cv.toDataURL("image/jpeg",qs[i])}return out.length<=380000?out:null}
 function setPhoto(data){if(!data){chatErr.textContent="De foto is te groot. Kies een kleinere foto.";chatErr.hidden=false;return}chatPhoto=data;chatPhotoImg.src=data;chatPhotoPrev.hidden=false;chatErr.hidden=true;stopCam();chatInput.focus()}
+function camReady(s){camStream=s;camVideo.srcObject=s;var p=camVideo.play();if(p&&p.catch)p.catch(function(){});shotBtn.disabled=false;camMsg.hidden=true;if(camTimer){clearTimeout(camTimer);camTimer=null}}
+function camFail(msg){shotBtn.disabled=true;camMsg.textContent=msg;camMsg.hidden=false;if(camTimer){clearTimeout(camTimer);camTimer=null}}
 function openCam(){
-if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){camPanel.hidden=false;camMsg.textContent="Deze browser kan geen camera gebruiken. Kies een bestand.";camMsg.hidden=false;shotBtn.disabled=true;return}
+if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){camPanel.hidden=false;camFail("Deze browser kan geen camera gebruiken. Klik op Bestand kiezen.");return}
 camPanel.hidden=false;camMsg.hidden=true;shotBtn.disabled=true;
 if(camStream){shotBtn.disabled=false;return}
-navigator.mediaDevices.getUserMedia({video:true,audio:false}).then(function(s){camStream=s;camVideo.srcObject=s;var p=camVideo.play();if(p&&p.catch)p.catch(function(){});shotBtn.disabled=false;camMsg.hidden=true}).catch(function(){camMsg.textContent="Geen camera gevonden of je gaf geen toestemming. Klik op Bestand kiezen.";camMsg.hidden=false;shotBtn.disabled=true})}
+camTimer=setTimeout(function(){if(!camStream){camMsg.textContent="De camera wacht op toestemming. Klik op Toestaan in de melding van je browser.";camMsg.hidden=false}},8000);
+var md=navigator.mediaDevices;
+var ask=md.getUserMedia({video:{facingMode:"user",width:{ideal:1280},height:{ideal:960}},audio:false}).catch(function(e){
+if(e&&(e.name==="OverconstrainedError"||e.name==="NotFoundError"))return md.getUserMedia({video:true,audio:false});
+throw e});
+ask.then(camReady).catch(function(e){
+camFail(e&&e.name==="NotAllowedError"?"De camera is geblokkeerd. Klik op het slotje links in de adresbalk en geef de camera toestemming. Of klik op Bestand kiezen.":"Geen camera gevonden. Sluit je camera aan of klik op Bestand kiezen.")})}
 function takeShot(){
 if(!camStream||!camVideo||!camVideo.videoWidth){camMsg.textContent="De camera is nog niet klaar. Wacht even en probeer opnieuw.";camMsg.hidden=false;return}
-var w=camVideo.videoWidth,h=camVideo.videoHeight;var k=Math.min(1,900/Math.max(w,h));var cv=document.createElement("canvas");cv.width=Math.max(1,Math.round(w*k));cv.height=Math.max(1,Math.round(h*k));cv.getContext("2d").drawImage(camVideo,0,0,cv.width,cv.height);setPhoto(camEncode(cv))}
+var w=camVideo.videoWidth,h=camVideo.videoHeight;var k=Math.min(1,900/Math.max(w,h));var cv=document.createElement("canvas");cv.width=Math.max(1,Math.round(w*k));cv.height=Math.max(1,Math.round(h*k));var ctx=cv.getContext("2d");ctx.translate(cv.width,0);ctx.scale(-1,1);ctx.drawImage(camVideo,0,0,cv.width,cv.height);setPhoto(camEncode(cv))}
 function shrinkImage(file,cb){
 var url=URL.createObjectURL(file);var img=new Image();
 img.onload=function(){var w=img.width||800,h=img.height||800;var k=Math.min(1,900/Math.max(w,h));var cv=document.createElement("canvas");cv.width=Math.max(1,Math.round(w*k));cv.height=Math.max(1,Math.round(h*k));cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);URL.revokeObjectURL(url);cb(camEncode(cv))};
