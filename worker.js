@@ -107,8 +107,9 @@ function ready(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS gmessages (id TEXT PRIMARY KEY, gid TEXT NOT NULL, from_uid TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS greads (gid TEXT NOT NULL, uid TEXT NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (gid,uid))"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS gmsg_idx ON gmessages (gid, created)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS photos (id TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL)"),
     ]).then(async () => {
-      for (const sql of ["ALTER TABLE battles ADD COLUMN rnd INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN revealed INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN mode TEXT NOT NULL DEFAULT 'quiz'", "ALTER TABLE banswers ADD COLUMN at INTEGER NOT NULL DEFAULT 0", "ALTER TABLE banswers ADD COLUMN pts INTEGER NOT NULL DEFAULT 0"]) {
+      for (const sql of ["ALTER TABLE battles ADD COLUMN rnd INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN revealed INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN mode TEXT NOT NULL DEFAULT 'quiz'", "ALTER TABLE banswers ADD COLUMN at INTEGER NOT NULL DEFAULT 0", "ALTER TABLE banswers ADD COLUMN pts INTEGER NOT NULL DEFAULT 0", "ALTER TABLE messages ADD COLUMN photo TEXT", "ALTER TABLE gmessages ADD COLUMN photo TEXT"]) {
         try { await env.DB.prepare(sql).run(); } catch {}
       }
       try {
@@ -129,10 +130,10 @@ function ready(env) {
   }
   return schema;
 }
-async function readBody(request) {
+async function readBody(request, limit = 4000) {
   if (!(request.headers.get("content-type") || "").includes("application/json")) return null;
   const text = await request.text();
-  if (text.length > 4000) return null;
+  if (text.length > limit) return null;
   try {
     const value = JSON.parse(text);
     return value && typeof value === "object" && !Array.isArray(value) ? value : null;
@@ -403,7 +404,7 @@ async function groupChat(env, me, gid) {
   const readsRows = await env.DB.prepare("SELECT uid, last FROM greads WHERE gid = ?").bind(gid).all();
   const reads = new Map((readsRows.results || []).map((r) => [r.uid, Number(r.last) || 0]));
   const rows = await env.DB.prepare(
-    "SELECT m.from_uid, m.body, m.created, u.name FROM gmessages m JOIN users u ON u.id = m.from_uid WHERE m.gid = ? ORDER BY m.created DESC LIMIT 80"
+    "SELECT m.from_uid, m.body, m.created, m.photo, u.name FROM gmessages m JOIN users u ON u.id = m.from_uid WHERE m.gid = ? ORDER BY m.created DESC LIMIT 80"
   ).bind(gid).all();
   await env.DB.prepare("INSERT OR REPLACE INTO greads (gid, uid, last) VALUES (?,?,?)").bind(gid, me.id, Date.now()).run();
   const memberList = (members.results || []).map((r) => ({ id: r.id, name: r.name }));
@@ -417,17 +418,23 @@ async function groupChat(env, me, gid) {
       if (r.from_uid === me.id) {
         for (const member of memberList) if (member.id !== me.id && (reads.get(member.id) || 0) >= created) seenBy++;
       }
-      return { mine: r.from_uid === me.id, name: r.name, body: r.body, created, seenBy };
+      return { mine: r.from_uid === me.id, name: r.name, body: r.body, created, seenBy, photo: r.photo || null };
     }),
   });
 }
 async function groupSend(env, me, body) {
   const gid = typeof body.gid === "string" ? body.gid : "";
   const text = typeof body.body === "string" ? body.body.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, 500) : "";
-  if (!gid || !text) return fail("invalid");
+  const image = typeof body.image === "string" ? body.image : "";
+  if (!gid || (!text && !image)) return fail("invalid");
   const member = await env.DB.prepare("SELECT 1 AS ok FROM gmembers WHERE gid = ? AND uid = ?").bind(gid, me.id).first();
   if (!member) return fail("not_member", 403);
-  await env.DB.prepare("INSERT INTO gmessages (id, gid, from_uid, body, created) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(), gid, me.id, text, Date.now()).run();
+  let photo = null;
+  if (image) {
+    photo = await savePhoto(env, image);
+    if (photo === "bad") return fail("bad_image", 400);
+  }
+  await env.DB.prepare("INSERT INTO gmessages (id, gid, from_uid, body, created, photo) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(), gid, me.id, text, Date.now(), photo).run();
   await env.DB.prepare("INSERT OR REPLACE INTO greads (gid, uid, last) VALUES (?,?,?)").bind(gid, me.id, Date.now()).run();
   return json({ ok: true });
 }
@@ -484,21 +491,43 @@ async function socialReply(env, me, body) {
   }
   return json({ ok: true });
 }
+async function savePhoto(env, image) {
+  if (typeof image !== "string" || !image) return null;
+  if (image.indexOf("data:image/") !== 0 || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(image) || image.length > 400000) return "bad";
+  const id = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO photos (id, data, created) VALUES (?,?,?)").bind(id, image, Date.now()).run();
+  return id;
+}
+async function socialPhoto(env, id) {
+  if (!id) return fail("invalid");
+  const row = await env.DB.prepare("SELECT data FROM photos WHERE id = ?").bind(id).first();
+  if (!row) return fail("not_found", 404);
+  const m = String(row.data).match(/^data:(image\/[a-z+]+);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return fail("invalid", 500);
+  const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
+  return new Response(bytes, { headers: { "content-type": m[1], "cache-control": "private, max-age=3600" } });
+}
 async function socialSend(env, me, body) {
   const to = typeof body.to === "string" ? body.to : "";
   const text = typeof body.body === "string" ? body.body.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, 500) : "";
-  if (!to || !text) return fail("invalid");
+  const image = typeof body.image === "string" ? body.image : "";
+  if (!to || (!text && !image)) return fail("invalid");
   if (!(await areFriends(env, me.id, to))) return fail("not_friend", 403);
-  await env.DB.prepare("INSERT INTO messages (id, pair, from_uid, body, created, seen) VALUES (?,?,?,?,?,0)")
-    .bind(crypto.randomUUID(), pairOf(me.id, to), me.id, text, Date.now()).run();
+  let photo = null;
+  if (image) {
+    photo = await savePhoto(env, image);
+    if (photo === "bad") return fail("bad_image", 400);
+  }
+  await env.DB.prepare("INSERT INTO messages (id, pair, from_uid, body, created, seen, photo) VALUES (?,?,?,?,?,0,?)")
+    .bind(crypto.randomUUID(), pairOf(me.id, to), me.id, text, Date.now(), photo).run();
   return json({ ok: true });
 }
 async function socialChat(env, me, withId) {
   if (!withId || !(await areFriends(env, me.id, withId))) return fail("not_friend", 403);
   const pair = pairOf(me.id, withId);
-  const rows = await env.DB.prepare("SELECT from_uid, body, created, seen FROM messages WHERE pair = ? ORDER BY created DESC LIMIT 60").bind(pair).all();
+  const rows = await env.DB.prepare("SELECT from_uid, body, created, seen, photo FROM messages WHERE pair = ? ORDER BY created DESC LIMIT 60").bind(pair).all();
   await env.DB.prepare("UPDATE messages SET seen = 1 WHERE pair = ? AND from_uid <> ? AND seen = 0").bind(pair, me.id).run();
-  const messages = (rows.results || []).reverse().map((r) => ({ mine: r.from_uid === me.id, body: r.body, created: Number(r.created) || 0, seen: Number(r.seen) === 1 }));
+  const messages = (rows.results || []).reverse().map((r) => ({ mine: r.from_uid === me.id, body: r.body, created: Number(r.created) || 0, seen: Number(r.seen) === 1, photo: r.photo || null }));
   return json({ messages });
 }
 async function register(env, body) {
@@ -555,7 +584,7 @@ async function api(request, env) {
         return fail("not_found", 404);
       }
       if (request.method !== "POST") return fail("method", 405);
-      const gbody = await readBody(request);
+      const gbody = await readBody(request, 600000);
       if (!gbody) return fail("invalid");
       if (url.pathname === "/api/group/create") return groupCreate(env, me, gbody);
       if (url.pathname === "/api/group/add") return groupAdd(env, me, gbody);
@@ -565,10 +594,11 @@ async function api(request, env) {
     if (request.method === "GET") {
       if (url.pathname === "/api/social/state") return socialState(env, me);
       if (url.pathname === "/api/social/chat") return socialChat(env, me, url.searchParams.get("with") || "");
+      if (url.pathname === "/api/social/photo") return socialPhoto(env, url.searchParams.get("id") || "");
       return fail("not_found", 404);
     }
     if (request.method !== "POST") return fail("method", 405);
-    const sbody = await readBody(request);
+    const sbody = await readBody(request, 600000);
     if (!sbody) return fail("invalid");
     if (url.pathname === "/api/social/ask") return socialAsk(env, me, sbody);
     if (url.pathname === "/api/social/reply") return socialReply(env, me, sbody);
