@@ -397,18 +397,28 @@ async function groupChat(env, me, gid) {
   if (!member) return fail("not_member", 403);
   const group = await env.DB.prepare("SELECT id, name FROM groups WHERE id = ?").bind(gid).first();
   if (!group) return fail("not_found", 404);
+  const members = await env.DB.prepare(
+    "SELECT u.id, u.name FROM gmembers m JOIN users u ON u.id = m.uid WHERE m.gid = ? ORDER BY u.name COLLATE NOCASE"
+  ).bind(gid).all();
+  const readsRows = await env.DB.prepare("SELECT uid, last FROM greads WHERE gid = ?").bind(gid).all();
+  const reads = new Map((readsRows.results || []).map((r) => [r.uid, Number(r.last) || 0]));
   const rows = await env.DB.prepare(
     "SELECT m.from_uid, m.body, m.created, u.name FROM gmessages m JOIN users u ON u.id = m.from_uid WHERE m.gid = ? ORDER BY m.created DESC LIMIT 80"
   ).bind(gid).all();
   await env.DB.prepare("INSERT OR REPLACE INTO greads (gid, uid, last) VALUES (?,?,?)").bind(gid, me.id, Date.now()).run();
-  const members = await env.DB.prepare(
-    "SELECT u.id, u.name FROM gmembers m JOIN users u ON u.id = m.uid WHERE m.gid = ? ORDER BY u.name COLLATE NOCASE"
-  ).bind(gid).all();
+  const memberList = (members.results || []).map((r) => ({ id: r.id, name: r.name }));
   return json({
     id: group.id,
     name: group.name,
-    members: (members.results || []).map((r) => ({ id: r.id, name: r.name })),
-    messages: (rows.results || []).reverse().map((r) => ({ mine: r.from_uid === me.id, name: r.name, body: r.body, created: Number(r.created) || 0 })),
+    members: memberList,
+    messages: (rows.results || []).reverse().map((r) => {
+      const created = Number(r.created) || 0;
+      let seenBy = 0;
+      if (r.from_uid === me.id) {
+        for (const member of memberList) if (member.id !== me.id && (reads.get(member.id) || 0) >= created) seenBy++;
+      }
+      return { mine: r.from_uid === me.id, name: r.name, body: r.body, created, seenBy };
+    }),
   });
 }
 async function groupSend(env, me, body) {
@@ -486,9 +496,9 @@ async function socialSend(env, me, body) {
 async function socialChat(env, me, withId) {
   if (!withId || !(await areFriends(env, me.id, withId))) return fail("not_friend", 403);
   const pair = pairOf(me.id, withId);
-  const rows = await env.DB.prepare("SELECT from_uid, body, created FROM messages WHERE pair = ? ORDER BY created DESC LIMIT 60").bind(pair).all();
+  const rows = await env.DB.prepare("SELECT from_uid, body, created, seen FROM messages WHERE pair = ? ORDER BY created DESC LIMIT 60").bind(pair).all();
   await env.DB.prepare("UPDATE messages SET seen = 1 WHERE pair = ? AND from_uid <> ? AND seen = 0").bind(pair, me.id).run();
-  const messages = (rows.results || []).reverse().map((r) => ({ mine: r.from_uid === me.id, body: r.body, created: Number(r.created) || 0 }));
+  const messages = (rows.results || []).reverse().map((r) => ({ mine: r.from_uid === me.id, body: r.body, created: Number(r.created) || 0, seen: Number(r.seen) === 1 }));
   return json({ messages });
 }
 async function register(env, body) {

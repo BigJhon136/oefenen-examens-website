@@ -578,14 +578,18 @@ if(chatG){
 chatCall("/api/group/chat?gid="+encodeURIComponent(chatG.id)).then(function(j){
 chatWho.textContent=j.name;chatAddRow.hidden=(j.members||[]).length>=15;
 chatMsgs.innerHTML="";
-(j.messages||[]).forEach(function(m){var d=el("div","msg"+(m.mine?" me":""));if(!m.mine)d.appendChild(el("b","msgname",m.name));d.appendChild(document.createTextNode(m.body));d.appendChild(el("small","",chatTime(m.created)));chatMsgs.appendChild(d)});
+var lastOwnG=null,lastSeenBy=0;
+(j.messages||[]).forEach(function(m){var d=el("div","msg"+(m.mine?" me":""));if(!m.mine)d.appendChild(el("b","msgname",m.name));d.appendChild(document.createTextNode(m.body));d.appendChild(el("small","",chatTime(m.created)));if(m.mine){lastOwnG=d;lastSeenBy=m.seenBy||0}chatMsgs.appendChild(d)});
+if(lastOwnG){var others=(j.members||[]).length-1;lastOwnG.appendChild(el("small","msgstate",lastSeenBy>=others&&others>0?"✓✓ Gelezen door iedereen":lastSeenBy>0?"✓✓ Gelezen door "+lastSeenBy+" van "+others:"✓ Verzonden"))}
 chatMsgs.scrollTop=chatMsgs.scrollHeight;
 chatRefresh()}).catch(function(){chatErr.textContent="De groepschat werkt nu niet. Probeer opnieuw.";chatErr.hidden=false});
 return}
 if(!chatSel)return;
 chatCall("/api/social/chat?with="+encodeURIComponent(chatSel.id)).then(function(j){
 chatMsgs.innerHTML="";
-(j.messages||[]).forEach(function(m){var d=el("div","msg"+(m.mine?" me":""));d.appendChild(document.createTextNode(m.body));d.appendChild(el("small","",chatTime(m.created)));chatMsgs.appendChild(d)});
+var lastOwn=null,lastSeen=false;
+(j.messages||[]).forEach(function(m){var d=el("div","msg"+(m.mine?" me":""));d.appendChild(document.createTextNode(m.body));d.appendChild(el("small","",chatTime(m.created)));if(m.mine){lastOwn=d;lastSeen=!!m.seen}chatMsgs.appendChild(d)});
+if(lastOwn)lastOwn.appendChild(el("small","msgstate",lastSeen?"✓✓ Gelezen":"✓ Verzonden"));
 chatMsgs.scrollTop=chatMsgs.scrollHeight;
 chatRefresh()}).catch(function(){chatErr.textContent="De chat werkt nu niet. Probeer opnieuw.";chatErr.hidden=false})}
 function chatSend(){
