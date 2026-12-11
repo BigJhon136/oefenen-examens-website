@@ -468,6 +468,7 @@ chatList.appendChild(addRow);chatList.appendChild(chatMsg);chatList.appendChild(
 var gtag=el("div","tag","Groepen");gtag.style.marginTop="10px";
 chatGroupsBox=el("div","sb");
 chatList.appendChild(gtag);chatList.appendChild(chatGroupsBox);
+var chatVer=el("div","hint","");try{var vsc=document.querySelector('script[src*="data/app.js"]');var vmt=vsc&&vsc.src.match(/[?&]v=([0-9]+)/);chatVer.textContent="Chat versie "+(vmt?vmt[1]:"?");chatVer.style.marginTop="8px"}catch(e){}chatList.appendChild(chatVer);
 chatView=el("div","chatview");chatView.hidden=true;
 var chatHeadEl=el("div","chathead");var back=el("button","btn ghost","←");chatWho=el("b","","");gListBtn=el("button","btn ghost","Leden");gListBtn.type="button";gListBtn.hidden=true;gListBtn.setAttribute("aria-label","Bekijk de leden van de groep");chatDelBtn=el("button","btn ghost","🗑");chatDelBtn.type="button";chatDelBtn.hidden=true;chatDelBtn.setAttribute("aria-label","Chat verwijderen");
 chatHeadEl.appendChild(back);chatHeadEl.appendChild(chatWho);chatHeadEl.appendChild(gListBtn);chatHeadEl.appendChild(chatDelBtn);
