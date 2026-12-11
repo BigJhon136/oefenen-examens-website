@@ -529,6 +529,24 @@ async function socialClear(env, me, body) {
   await env.DB.prepare("DELETE FROM messages WHERE pair = ?").bind(pairOf(me.id, withId)).run();
   return json({ ok: true });
 }
+async function publicChat(env, me) {
+  const rows = await env.DB.prepare("SELECT m.from_uid, m.body, m.created, m.photo, u.name FROM gmessages m JOIN users u ON u.id = m.from_uid WHERE m.gid = 'public' ORDER BY m.created DESC LIMIT 80").all();
+  return json({
+    messages: (rows.results || []).reverse().map((r) => ({ mine: r.from_uid === me.id, name: r.name, body: r.body, created: Number(r.created) || 0, photo: r.photo || null })),
+  });
+}
+async function publicSend(env, me, body) {
+  const text = typeof body.body === "string" ? body.body.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, 500) : "";
+  const image = typeof body.image === "string" ? body.image : "";
+  if (!text && !image) return fail("invalid");
+  let photo = null;
+  if (image) {
+    photo = await savePhoto(env, image);
+    if (photo === "bad") return fail("bad_image", 400);
+  }
+  await env.DB.prepare("INSERT INTO gmessages (id, gid, from_uid, body, created, photo) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(), "public", me.id, text, Date.now(), photo).run();
+  return json({ ok: true });
+}
 async function groupClear(env, me, body) {
   const gid = typeof body.gid === "string" ? body.gid : "";
   if (!gid) return fail("invalid");
@@ -601,7 +619,8 @@ async function logout(env, body) {
 async function api(request, env) {
   const url = new URL(request.url);
   const isAuth = url.pathname.startsWith("/api/auth/");
-  const isSocial = url.pathname.startsWith("/api/social/") || url.pathname.startsWith("/api/group/");
+  const isPub = url.pathname.startsWith("/api/public/");
+  const isSocial = url.pathname.startsWith("/api/social/") || url.pathname.startsWith("/api/group/") || isPub;
   const isGroup = url.pathname.startsWith("/api/group/");
   const isState = url.pathname === "/api/battle/state";
   if (!isState && !isAuth && !isSocial && !url.pathname.startsWith("/api/battle/")) return null;
@@ -613,6 +632,17 @@ async function api(request, env) {
     await ready(env);
     const me = await socialUser(env, request);
     if (!me) return fail("login", 401);
+    if (isPub) {
+      if (request.method === "GET") {
+        if (url.pathname === "/api/public/chat") return publicChat(env, me);
+        return fail("not_found", 404);
+      }
+      if (request.method !== "POST") return fail("method", 405);
+      const pbody = await readBody(request, 600000);
+      if (!pbody) return fail("invalid");
+      if (url.pathname === "/api/public/send") return publicSend(env, me, pbody);
+      return fail("not_found", 404);
+    }
     if (isGroup) {
       if (request.method === "GET") {
         if (url.pathname === "/api/group/chat") return groupChat(env, me, url.searchParams.get("gid") || "");
@@ -696,7 +726,7 @@ export default {
         },
       });
     }
-    if (url.pathname.startsWith("/api/battle/") || url.pathname.startsWith("/api/auth/") || url.pathname.startsWith("/api/social/") || url.pathname.startsWith("/api/group/")) {
+    if (url.pathname.startsWith("/api/battle/") || url.pathname.startsWith("/api/auth/") || url.pathname.startsWith("/api/social/") || url.pathname.startsWith("/api/group/") || url.pathname.startsWith("/api/public/")) {
       try {
         const response = await api(request, env);
         if (response) return response;
