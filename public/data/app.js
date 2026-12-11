@@ -596,9 +596,9 @@ if(chatG){
 chatCall("/api/group/chat?gid="+encodeURIComponent(chatG.id)).then(function(j){
 chatWho.textContent=j.name;chatAddRow.hidden=(j.members||[]).length>=15;
 chatMsgs.innerHTML="";
-var lastOwnG=null,lastSeenBy=0;
-(j.messages||[]).forEach(function(m){var d=el("div","msg"+(m.mine?" me":""));if(!m.mine)d.appendChild(el("b","msgname",m.name));if(m.body)d.appendChild(document.createTextNode(m.body));if(m.photo)d.appendChild(photoElement(m.photo));d.appendChild(el("small","",chatTime(m.created)));if(m.mine){lastOwnG=d;lastSeenBy=m.seenBy||0}chatMsgs.appendChild(d)});
-if(lastOwnG){var others=(j.members||[]).length-1;lastOwnG.appendChild(el("small","msgstate",lastSeenBy>=others&&others>0?"✓✓ Gelezen door iedereen":lastSeenBy>0?"✓✓ Gelezen door "+lastSeenBy+" van "+others:"✓ Verzonden"))}
+var lastOwnG=null,lastSeenNames=[];
+(j.messages||[]).forEach(function(m){var d=el("div","msg"+(m.mine?" me":""));if(!m.mine)d.appendChild(el("b","msgname",m.name));if(m.body)d.appendChild(document.createTextNode(m.body));if(m.photo)d.appendChild(photoElement(m.photo));d.appendChild(el("small","",chatTime(m.created)));if(m.mine){lastOwnG=d;lastSeenNames=m.seenNames||[]}chatMsgs.appendChild(d)});
+if(lastOwnG){var st="✓ Verzonden";if(lastSeenNames.length){var ns=lastSeenNames.slice(0,3).join(", ");var rest=lastSeenNames.length-3;if(rest>0)ns+=" en "+rest+(rest===1?" ander":" anderen");st="✓✓ Gezien door "+ns}var sm=el("small","msgstate",st);if(lastSeenNames.length>3)sm.title=lastSeenNames.join(", ");lastOwnG.appendChild(sm)}
 chatMsgs.scrollTop=chatMsgs.scrollHeight;
 chatRefresh()}).catch(function(){chatErr.textContent="De groepschat werkt nu niet. Probeer opnieuw.";chatErr.hidden=false});
 return}
@@ -607,7 +607,7 @@ chatCall("/api/social/chat?with="+encodeURIComponent(chatSel.id)).then(function(
 chatMsgs.innerHTML="";
 var lastOwn=null,lastSeen=false;
 (j.messages||[]).forEach(function(m){var d=el("div","msg"+(m.mine?" me":""));if(m.body)d.appendChild(document.createTextNode(m.body));if(m.photo)d.appendChild(photoElement(m.photo));d.appendChild(el("small","",chatTime(m.created)));if(m.mine){lastOwn=d;lastSeen=!!m.seen}chatMsgs.appendChild(d)});
-if(lastOwn)lastOwn.appendChild(el("small","msgstate",lastSeen?"✓✓ Gelezen":"✓ Verzonden"));
+if(lastOwn)lastOwn.appendChild(el("small","msgstate",lastSeen?"✓✓ Gezien door "+(j.name||chatSel.name):"✓ Verzonden"));
 chatMsgs.scrollTop=chatMsgs.scrollHeight;
 chatRefresh()}).catch(function(){chatErr.textContent="De chat werkt nu niet. Probeer opnieuw.";chatErr.hidden=false})}
 function chatSend(){

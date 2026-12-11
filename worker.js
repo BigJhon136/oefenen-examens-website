@@ -415,10 +415,11 @@ async function groupChat(env, me, gid) {
     messages: (rows.results || []).reverse().map((r) => {
       const created = Number(r.created) || 0;
       let seenBy = 0;
+      const seenNames = [];
       if (r.from_uid === me.id) {
-        for (const member of memberList) if (member.id !== me.id && (reads.get(member.id) || 0) >= created) seenBy++;
+        for (const member of memberList) if (member.id !== me.id && (reads.get(member.id) || 0) >= created) { seenBy++; seenNames.push(member.name); }
       }
-      return { mine: r.from_uid === me.id, name: r.name, body: r.body, created, seenBy, photo: r.photo || null };
+      return { mine: r.from_uid === me.id, name: r.name, body: r.body, created, seenBy, seenNames, photo: r.photo || null };
     }),
   });
 }
@@ -528,7 +529,8 @@ async function socialChat(env, me, withId) {
   const rows = await env.DB.prepare("SELECT from_uid, body, created, seen, photo FROM messages WHERE pair = ? ORDER BY created DESC LIMIT 60").bind(pair).all();
   await env.DB.prepare("UPDATE messages SET seen = 1 WHERE pair = ? AND from_uid <> ? AND seen = 0").bind(pair, me.id).run();
   const messages = (rows.results || []).reverse().map((r) => ({ mine: r.from_uid === me.id, body: r.body, created: Number(r.created) || 0, seen: Number(r.seen) === 1, photo: r.photo || null }));
-  return json({ messages });
+  const other = await env.DB.prepare("SELECT name FROM users WHERE id = ?").bind(withId).first();
+  return json({ messages, name: other ? other.name : "" });
 }
 async function register(env, body) {
   const name = cleanName(body.name);
