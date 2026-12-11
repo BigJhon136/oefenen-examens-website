@@ -490,7 +490,7 @@ chatAddRow=el("div","chatrow");chatAddRow.hidden=true;
 chatAddInp=el("input","inp");chatAddInp.placeholder="Iemand toevoegen";chatAddInp.maxLength=20;chatAddInp.setAttribute("aria-label","Iemand toevoegen aan de groep");
 chatAddBtn=el("button","btn","+");
 chatAddRow.appendChild(chatAddInp);chatAddRow.appendChild(chatAddBtn);
-chatView.appendChild(chatHeadEl);chatView.appendChild(gListBox);chatView.appendChild(chatAddRow);chatView.appendChild(chatMsgs);chatView.appendChild(chatErr);chatView.appendChild(camPanel);chatView.appendChild(chatPhotoPrev);chatView.appendChild(sendRow);
+chatView.appendChild(chatHeadEl);chatView.appendChild(camPanel);chatView.appendChild(gListBox);chatView.appendChild(chatAddRow);chatView.appendChild(chatMsgs);chatView.appendChild(chatErr);chatView.appendChild(chatPhotoPrev);chatView.appendChild(sendRow);
 chatNewView=el("div","");chatNewView.hidden=true;
 var nh=el("div","chathead");var nback=el("button","btn ghost","←");nh.appendChild(nback);nh.appendChild(el("b","","Nieuwe groep"));
 gname=el("input","inp");gname.placeholder="Naam van de groep (mag leeg blijven)";gname.maxLength=30;gname.setAttribute("aria-label","Naam van de groep");
@@ -574,7 +574,7 @@ function camReady(s){camStream=s;camVideo.srcObject=s;var p=camVideo.play();if(p
 function camFail(msg){shotBtn.disabled=true;camMsg.textContent=msg;camMsg.hidden=false;if(camTimer){clearTimeout(camTimer);camTimer=null}}
 function openCam(){
 if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){camPanel.hidden=false;camFail("Deze browser kan geen camera gebruiken. Klik op Bestand kiezen.");return}
-camPanel.hidden=false;camMsg.hidden=true;shotBtn.disabled=true;
+camPanel.hidden=false;camMsg.hidden=true;shotBtn.disabled=true;if(gListBox)gListBox.hidden=true;
 if(camStream){shotBtn.disabled=false;return}
 camTimer=setTimeout(function(){if(!camStream){camMsg.textContent="De camera wacht op toestemming. Klik op Toestaan in de melding van je browser.";camMsg.hidden=false}},8000);
 var md=navigator.mediaDevices;
