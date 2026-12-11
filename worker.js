@@ -529,6 +529,16 @@ async function socialClear(env, me, body) {
   await env.DB.prepare("DELETE FROM messages WHERE pair = ?").bind(pairOf(me.id, withId)).run();
   return json({ ok: true });
 }
+async function groupClear(env, me, body) {
+  const gid = typeof body.gid === "string" ? body.gid : "";
+  if (!gid) return fail("invalid");
+  const member = await env.DB.prepare("SELECT 1 AS ok FROM gmembers WHERE gid = ? AND uid = ?").bind(gid, me.id).first();
+  if (!member) return fail("not_member", 403);
+  await env.DB.prepare("DELETE FROM gmessages WHERE gid = ?").bind(gid).run();
+  await env.DB.prepare("DELETE FROM greads WHERE gid = ?").bind(gid).run();
+  await env.DB.prepare("INSERT OR REPLACE INTO greads (gid, uid, last) VALUES (?,?,?)").bind(gid, me.id, Date.now()).run();
+  return json({ ok: true });
+}
 async function groupLeave(env, me, body) {
   const gid = typeof body.gid === "string" ? body.gid : "";
   if (!gid) return fail("invalid");
@@ -615,6 +625,7 @@ async function api(request, env) {
       if (url.pathname === "/api/group/add") return groupAdd(env, me, gbody);
       if (url.pathname === "/api/group/send") return groupSend(env, me, gbody);
       if (url.pathname === "/api/group/leave") return groupLeave(env, me, gbody);
+      if (url.pathname === "/api/group/clear") return groupClear(env, me, gbody);
       return fail("not_found", 404);
     }
     if (request.method === "GET") {

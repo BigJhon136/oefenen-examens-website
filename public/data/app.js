@@ -492,9 +492,9 @@ chatDelBtn.disabled=true;chatErr.hidden=true;
 chatCall("/api/social/clear",{method:"POST",body:{with:f.id}}).then(function(){chatDelBtn.disabled=false;chatSel=null;chatG=null;chatView.hidden=true;chatList.hidden=false;chatRefresh();chatPoll()}).catch(function(){chatDelBtn.disabled=false;chatErr.textContent="Verwijderen lukte niet. Probeer opnieuw.";chatErr.hidden=false});
 return}
 if(chatG){
-var g=chatG;if(!confirm("Groep "+g.name+" verlaten? De anderen houden de groep."))return;
+var g=chatG;if(!confirm("Chat van groep "+g.name+" verwijderen? Alleen de berichten worden gewist, ook bij de andere leden. De groep blijft bestaan."))return;
 chatDelBtn.disabled=true;chatErr.hidden=true;
-chatCall("/api/group/leave",{method:"POST",body:{gid:g.id}}).then(function(){chatDelBtn.disabled=false;chatSel=null;chatG=null;chatView.hidden=true;chatList.hidden=false;chatRefresh();chatPoll()}).catch(function(){chatDelBtn.disabled=false;chatErr.textContent="Verlaten lukte niet. Probeer opnieuw.";chatErr.hidden=false})}
+chatCall("/api/group/clear",{method:"POST",body:{gid:g.id}}).then(function(){chatDelBtn.disabled=false;chatSel=null;chatG=null;chatView.hidden=true;chatList.hidden=false;chatRefresh();chatPoll()}).catch(function(){chatDelBtn.disabled=false;chatErr.textContent="Verwijderen lukte niet. Probeer opnieuw.";chatErr.hidden=false})}
 };
 camBtn.onclick=function(){openChoice()};
 makeBtn.onclick=function(){camChoice.hidden=true;openCam()};
@@ -565,6 +565,7 @@ if(f.unread)b.appendChild(el("span","dot",String(f.unread)));
 b.onclick=function(){chatWith(f)};
 var x=el("button","chatx","×");x.type="button";x.setAttribute("aria-label","Chat met "+f.name+" verwijderen");x.title="Chat verwijderen";
 x.onclick=function(e){e.stopPropagation();askChatDelete(f)};
+item.onmouseenter=function(){item.classList.add("showx")};item.onmouseleave=function(){item.classList.remove("showx")};
 item.appendChild(b);item.appendChild(x);chatFriendsBox.appendChild(item)});
 chatSent.textContent=sent.length?"In afwachting: "+sent.join(", "):"";
 var groups=j.groups||[];
@@ -575,17 +576,18 @@ var item=el("div","chatitem");
 var b=el("button","sbr chatfriend");b.type="button";b.appendChild(el("span","sbn",g.name+" · "+g.count));
 if(g.unread)b.appendChild(el("span","dot",String(g.unread)));
 b.onclick=function(){chatGroupOpen(g)};
-var x=el("button","chatx","×");x.type="button";x.setAttribute("aria-label","Groep "+g.name+" verlaten");x.title="Groep verlaten";
-x.onclick=function(e){e.stopPropagation();askGroupLeave(g)};
+var x=el("button","chatx","×");x.type="button";x.setAttribute("aria-label","Chat van groep "+g.name+" verwijderen");x.title="Chat verwijderen";
+x.onclick=function(e){e.stopPropagation();askGroupDelete(g)};
+item.onmouseenter=function(){item.classList.add("showx")};item.onmouseleave=function(){item.classList.remove("showx")};
 item.appendChild(b);item.appendChild(x);chatGroupsBox.appendChild(item)});
 setDot(chatFriends.reduce(function(a,f){return a+(f.unread||0)},0)+req.length+groups.reduce(function(a,g){return a+(g.unread||0)},0));
 }).catch(function(e){if(e.code==="login")chatFlash("Je sessie is verlopen. Log opnieuw in.")})}
 function askChatDelete(f){
 if(!confirm("Chat met "+f.name+" verwijderen? Alleen de berichten worden gewist, ook bij "+f.name+". "+f.name+" blijft in je lijst."))return;
 chatCall("/api/social/clear",{method:"POST",body:{with:f.id}}).then(function(){chatRefresh()}).catch(function(){chatFlash("Verwijderen lukte niet. Probeer opnieuw.")})}
-function askGroupLeave(g){
-if(!confirm("Groep "+g.name+" verlaten? De anderen houden de groep."))return;
-chatCall("/api/group/leave",{method:"POST",body:{gid:g.id}}).then(function(){chatRefresh()}).catch(function(){chatFlash("Verlaten lukte niet. Probeer opnieuw.")})}
+function askGroupDelete(g){
+if(!confirm("Chat van groep "+g.name+" verwijderen? Alleen de berichten worden gewist, ook bij de andere leden. De groep blijft bestaan."))return;
+chatCall("/api/group/clear",{method:"POST",body:{gid:g.id}}).then(function(){chatRefresh()}).catch(function(){chatFlash("Verwijderen lukte niet. Probeer opnieuw.")})}
 function chatReply(id,accept){chatCall("/api/social/reply",{method:"POST",body:{id:id,accept:accept}}).then(function(){chatRefresh()}).catch(function(){})}
 function chatAsk(){
 var n=chatFriendInput.value.trim();if(!n)return;
@@ -638,7 +640,7 @@ chatSel=null;chatG=null;chatList.hidden=true;chatView.hidden=true;chatAddRow.hid
 gmsg.hidden=true;gname.value="";gmembers.value="";chatPoll();setTimeout(function(){gname.focus()},0)}
 function chatGroupOpen(g){
 chatSel=null;chatG=g;chatList.hidden=true;chatNewView.hidden=true;chatView.hidden=false;
-chatWho.textContent=g.name;chatAddRow.hidden=(g.count||0)>=15;chatMsgs.innerHTML="";chatErr.hidden=true;chatInput.value="";clearPhoto();stopCam();gListBtn.hidden=false;gListBox.hidden=true;gMemberData=[];if(camChoice)camChoice.hidden=true;chatDelBtn.hidden=false;chatDelBtn.setAttribute("aria-label","Groep verlaten");
+chatWho.textContent=g.name;chatAddRow.hidden=(g.count||0)>=15;chatMsgs.innerHTML="";chatErr.hidden=true;chatInput.value="";clearPhoto();stopCam();gListBtn.hidden=false;gListBox.hidden=true;gMemberData=[];if(camChoice)camChoice.hidden=true;chatDelBtn.hidden=false;chatDelBtn.setAttribute("aria-label","Chat verwijderen");
 chatLoad();setTimeout(function(){chatInput.focus()},0)}
 function chatCreate(){
 var names=gmembers.value.split(",").map(function(s){return s.trim()}).filter(Boolean);
