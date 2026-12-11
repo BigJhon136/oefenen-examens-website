@@ -120,7 +120,8 @@ ul{padding-left:20px}
 .glist .me{color:var(--mute);font-size:.75rem}
 .chatview{display:flex;flex-direction:column;min-height:0}
 .chatview[hidden]{display:none}
-.chathead{display:flex;align-items:center;gap:8px;margin:0 0 6px}
+.chathead{display:flex;align-items:center;gap:8px;margin:0 0 6px;flex-wrap:wrap}
+.chathead b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chathead .btn{padding:4px 10px}
 </style>
 </head>
@@ -185,6 +186,6 @@ ul{padding-left:20px}
 <script src="data/nl.js"></script>
 <script src="data/fr.js"></script>
 <script src="data/subjects.js"></script>
-<script src="data/app.js?v=23"></script>
+<script src="data/app.js?v=24"></script>
 </body>
 </html>

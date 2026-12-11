@@ -451,7 +451,7 @@ var chatB=$("chatb"),chatP=$("chatp"),chatBody=$("chatbody");
 var chatList,chatReq,chatFriendsBox,chatMsg,chatSent,chatView,chatMsgs,chatWho,chatInput,chatSendB,chatFriendInput,chatFriendB,chatErr;
 var chatGroupsBox,chatNewView,gname,gmembers,gmake,gmsg,chatAddRow,chatAddInp,chatAddBtn;
 var chatPhoto=null,chatPhotoPrev=null,chatPhotoImg=null,photoCache={};
-var gListBtn=null,gListBox=null,gMemberData=[];
+var gListBtn=null,gListBox=null,gMemberData=[],chatDelBtn=null;
 if(chatB&&chatP&&chatBody){
 chatDot=$("chatdot");
 chatList=el("div","");chatList.id="chatlist";
@@ -468,7 +468,8 @@ var gtag=el("div","tag","Groepen");gtag.style.marginTop="10px";
 chatGroupsBox=el("div","sb");
 chatList.appendChild(gtag);chatList.appendChild(chatGroupsBox);
 chatView=el("div","chatview");chatView.hidden=true;
-var chatHeadEl=el("div","chathead");var back=el("button","btn ghost","←");chatWho=el("b","","");gListBtn=el("button","btn ghost","Leden");gListBtn.type="button";gListBtn.hidden=true;gListBtn.setAttribute("aria-label","Bekijk de leden van de groep");chatHeadEl.appendChild(back);chatHeadEl.appendChild(chatWho);chatHeadEl.appendChild(gListBtn);
+var chatHeadEl=el("div","chathead");var back=el("button","btn ghost","←");chatWho=el("b","","");gListBtn=el("button","btn ghost","Leden");gListBtn.type="button";gListBtn.hidden=true;gListBtn.setAttribute("aria-label","Bekijk de leden van de groep");chatDelBtn=el("button","btn ghost","🗑");chatDelBtn.type="button";chatDelBtn.hidden=true;chatDelBtn.setAttribute("aria-label","Chat verwijderen");
+chatHeadEl.appendChild(back);chatHeadEl.appendChild(chatWho);chatHeadEl.appendChild(gListBtn);chatHeadEl.appendChild(chatDelBtn);
 gListBox=el("div","glist");gListBox.hidden=true;
 chatMsgs=el("div","chatmsgs");
 chatErr=el("div","warn","");chatErr.hidden=true;
@@ -484,6 +485,17 @@ camPanel.appendChild(camVideo);camPanel.appendChild(camMsg);camPanel.appendChild
 var sendRow=el("div","chatrow");var camBtn=el("button","btn ghost","📷");camBtn.type="button";camBtn.setAttribute("aria-label","Foto maken of sturen");camBtn.title="Foto maken of sturen";var fileInp=el("input","hide");fileInp.type="file";fileInp.accept="image/*";
 chatInput=el("input","inp");chatInput.placeholder="Typ een bericht";chatInput.maxLength=500;chatInput.setAttribute("aria-label","Bericht");chatSendB=el("button","btn","Stuur");sendRow.appendChild(camBtn);sendRow.appendChild(fileInp);sendRow.appendChild(chatInput);sendRow.appendChild(chatSendB);
 gListBtn.onclick=function(){if(!chatG)return;gListBox.hidden=!gListBox.hidden;if(!gListBox.hidden)renderMembers()};
+chatDelBtn.onclick=function(){
+if(chatSel){
+var f=chatSel;if(!confirm("Chat met "+f.name+" verwijderen? Alle berichten worden gewist, ook bij "+f.name+"."))return;
+chatDelBtn.disabled=true;chatErr.hidden=true;
+chatCall("/api/social/clear",{method:"POST",body:{with:f.id}}).then(function(){chatDelBtn.disabled=false;chatSel=null;chatG=null;chatView.hidden=true;chatList.hidden=false;chatRefresh();chatPoll()}).catch(function(){chatDelBtn.disabled=false;chatErr.textContent="Verwijderen lukte niet. Probeer opnieuw.";chatErr.hidden=false});
+return}
+if(chatG){
+var g=chatG;if(!confirm("Groep "+g.name+" verlaten? De anderen houden de groep."))return;
+chatDelBtn.disabled=true;chatErr.hidden=true;
+chatCall("/api/group/leave",{method:"POST",body:{gid:g.id}}).then(function(){chatDelBtn.disabled=false;chatSel=null;chatG=null;chatView.hidden=true;chatList.hidden=false;chatRefresh();chatPoll()}).catch(function(){chatDelBtn.disabled=false;chatErr.textContent="Verlaten lukte niet. Probeer opnieuw.";chatErr.hidden=false})}
+};
 camBtn.onclick=function(){openChoice()};
 makeBtn.onclick=function(){camChoice.hidden=true;openCam()};
 uploadBtn.onclick=function(){camChoice.hidden=true;fileInp.click()};
@@ -604,7 +616,7 @@ if(c==="fail"||c===null)return im;
 photoCache[id]=null;
 fetch("/api/social/photo?id="+encodeURIComponent(id),{headers:{Authorization:"Bearer "+chatToken()}}).then(function(r){if(!r.ok)throw new Error("x");return r.blob()}).then(function(b){var u=URL.createObjectURL(b);photoCache[id]=u;im.src=u}).catch(function(){photoCache[id]="fail"});
 return im}
-function chatWith(f){chatSel=f;chatG=null;chatList.hidden=true;chatNewView.hidden=true;chatView.hidden=false;chatAddRow.hidden=true;chatWho.textContent=f.name;chatMsgs.innerHTML="";chatErr.hidden=true;chatInput.value="";clearPhoto();stopCam();gListBtn.hidden=true;gListBox.hidden=true;gMemberData=[];if(camChoice)camChoice.hidden=true;chatLoad();setTimeout(function(){chatInput.focus()},0)}
+function chatWith(f){chatSel=f;chatG=null;chatList.hidden=true;chatNewView.hidden=true;chatView.hidden=false;chatAddRow.hidden=true;chatWho.textContent=f.name;chatMsgs.innerHTML="";chatErr.hidden=true;chatInput.value="";clearPhoto();stopCam();gListBtn.hidden=true;gListBox.hidden=true;gMemberData=[];if(camChoice)camChoice.hidden=true;chatDelBtn.hidden=false;chatDelBtn.setAttribute("aria-label","Chat verwijderen");chatLoad();setTimeout(function(){chatInput.focus()},0)}
 function chatNewGroup(){
 if(!chatP.hidden&&!chatNewView.hidden){chatClose();return}
 chatP.hidden=false;chatB.setAttribute("aria-expanded","true");
@@ -612,7 +624,7 @@ chatSel=null;chatG=null;chatList.hidden=true;chatView.hidden=true;chatAddRow.hid
 gmsg.hidden=true;gname.value="";gmembers.value="";chatPoll();setTimeout(function(){gname.focus()},0)}
 function chatGroupOpen(g){
 chatSel=null;chatG=g;chatList.hidden=true;chatNewView.hidden=true;chatView.hidden=false;
-chatWho.textContent=g.name;chatAddRow.hidden=(g.count||0)>=15;chatMsgs.innerHTML="";chatErr.hidden=true;chatInput.value="";clearPhoto();stopCam();gListBtn.hidden=false;gListBox.hidden=true;gMemberData=[];if(camChoice)camChoice.hidden=true;
+chatWho.textContent=g.name;chatAddRow.hidden=(g.count||0)>=15;chatMsgs.innerHTML="";chatErr.hidden=true;chatInput.value="";clearPhoto();stopCam();gListBtn.hidden=false;gListBox.hidden=true;gMemberData=[];if(camChoice)camChoice.hidden=true;chatDelBtn.hidden=false;chatDelBtn.setAttribute("aria-label","Groep verlaten");
 chatLoad();setTimeout(function(){chatInput.focus()},0)}
 function chatCreate(){
 var names=gmembers.value.split(",").map(function(s){return s.trim()}).filter(Boolean);

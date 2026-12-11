@@ -523,6 +523,29 @@ async function socialSend(env, me, body) {
     .bind(crypto.randomUUID(), pairOf(me.id, to), me.id, text, Date.now(), photo).run();
   return json({ ok: true });
 }
+async function socialClear(env, me, body) {
+  const withId = typeof body.with === "string" ? body.with : "";
+  if (!withId || !(await areFriends(env, me.id, withId))) return fail("not_friend", 403);
+  await env.DB.prepare("DELETE FROM messages WHERE pair = ?").bind(pairOf(me.id, withId)).run();
+  return json({ ok: true });
+}
+async function groupLeave(env, me, body) {
+  const gid = typeof body.gid === "string" ? body.gid : "";
+  if (!gid) return fail("invalid");
+  const member = await env.DB.prepare("SELECT 1 AS ok FROM gmembers WHERE gid = ? AND uid = ?").bind(gid, me.id).first();
+  if (!member) return fail("not_member", 403);
+  await env.DB.prepare("DELETE FROM gmembers WHERE gid = ? AND uid = ?").bind(gid, me.id).run();
+  await env.DB.prepare("DELETE FROM greads WHERE gid = ? AND uid = ?").bind(gid, me.id).run();
+  const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM gmembers WHERE gid = ?").bind(gid).first();
+  if (!left || Number(left.n) === 0) {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM gmessages WHERE gid = ?").bind(gid),
+      env.DB.prepare("DELETE FROM greads WHERE gid = ?").bind(gid),
+      env.DB.prepare("DELETE FROM groups WHERE id = ?").bind(gid),
+    ]);
+  }
+  return json({ ok: true });
+}
 async function socialChat(env, me, withId) {
   if (!withId || !(await areFriends(env, me.id, withId))) return fail("not_friend", 403);
   const pair = pairOf(me.id, withId);
@@ -591,6 +614,7 @@ async function api(request, env) {
       if (url.pathname === "/api/group/create") return groupCreate(env, me, gbody);
       if (url.pathname === "/api/group/add") return groupAdd(env, me, gbody);
       if (url.pathname === "/api/group/send") return groupSend(env, me, gbody);
+      if (url.pathname === "/api/group/leave") return groupLeave(env, me, gbody);
       return fail("not_found", 404);
     }
     if (request.method === "GET") {
@@ -605,6 +629,7 @@ async function api(request, env) {
     if (url.pathname === "/api/social/ask") return socialAsk(env, me, sbody);
     if (url.pathname === "/api/social/reply") return socialReply(env, me, sbody);
     if (url.pathname === "/api/social/send") return socialSend(env, me, sbody);
+    if (url.pathname === "/api/social/clear") return socialClear(env, me, sbody);
     return fail("not_found", 404);
   }
   if (isAuth) {
