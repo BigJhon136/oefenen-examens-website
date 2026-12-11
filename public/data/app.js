@@ -413,8 +413,9 @@ var out=sum();if(i!==s.length||!isFinite(out))throw new Error("e");return out}
 function calcTry(s){if(!s)return "";try{return calcFormat(calcEval(s))}catch(e){return ""}}
 function calcRender(){var d=$("calcd"),w=$("calcw");if(!d||!w)return;d.textContent=calcExpr||"0";var r=calcExpr?calcTry(calcExpr):"";w.textContent=r&&r!==calcExpr?"= "+r:""}
 (function(){
-var b=$("calcb"),p=$("calc"),g=$("calcg");if(!b||!p||!g)return;
+var b=$("calcb"),p=$("calc"),g=$("calcg"),cx=$("calcx");if(!b||!p||!g)return;
 b.onclick=function(){p.hidden=!p.hidden;b.setAttribute("aria-expanded",p.hidden?"false":"true")};
+if(cx)cx.onclick=function(){calcExpr="";calcDone=false;calcRender();p.hidden=true;b.setAttribute("aria-expanded","false")};
 g.onclick=function(e){var t=e.target&&e.target.closest?e.target.closest("button"):null;if(!t)return;var c=t.getAttribute("data-c");if(!c)return;
 if(c==="C"){calcExpr="";calcDone=false}
 else if(c==="back"){calcExpr=calcExpr.slice(0,-1)}

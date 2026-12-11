@@ -65,7 +65,10 @@ ul{padding-left:20px}
 .calcb:hover{border-color:var(--acc);color:var(--acc)}
 .calc{position:fixed;right:10px;top:50%;transform:translateY(-50%);z-index:21;width:262px;max-width:calc(100vw - 20px);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 8px 26px rgba(0,0,0,.2)}
 @media(max-width:700px){.calbl{display:none}.calcb{padding:10px 12px}}
-.calc h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--acc);margin:0 0 6px}
+.calc h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--acc);margin:0}
+.calchead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px}
+.calcx{border:1px solid var(--line);background:var(--bg);border-radius:8px;width:28px;height:28px;line-height:1;font-size:1rem;font-weight:600;color:var(--mute);padding:0}
+.calcx:hover{border-color:var(--acc);color:var(--acc)}
 .calcd{font-size:1.4rem;font-weight:700;text-align:right;padding:6px;min-height:42px;word-break:break-all}
 .calcw{text-align:right;color:var(--mute);font-size:.9rem;min-height:20px;padding:0 6px 6px}
 .calchint{font-size:.78rem;color:var(--mute);margin:2px 0 10px;padding:6px 8px;border:1px dashed var(--line);border-radius:8px;text-align:center}
@@ -153,7 +156,7 @@ ul{padding-left:20px}
 </main>
 <button id="calcb" class="calcb" type="button" aria-expanded="false" aria-controls="calc">🧮 <span class="calbl">Rekenmachine</span></button>
 <aside id="calc" class="calc" hidden aria-label="Rekenmachine">
-<h2>Rekenmachine</h2>
+<div class="calchead"><h2>Rekenmachine</h2><button type="button" class="calcx" id="calcx" aria-label="Rekenmachine sluiten" title="Sluiten">×</button></div>
 <div class="calcd" id="calcd">0</div>
 <div class="calcw" id="calcw"></div>
 <div class="calchint" id="calchint">Typ <b>9999</b> om de chat te openen.</div>
@@ -205,6 +208,6 @@ ul{padding-left:20px}
 <script src="data/nl.js"></script>
 <script src="data/fr.js"></script>
 <script src="data/subjects.js"></script>
-<script src="data/app.js?v=37"></script>
+<script src="data/app.js?v=38"></script>
 </body>
 </html>
