@@ -452,6 +452,7 @@ var chatList,chatReq,chatFriendsBox,chatMsg,chatSent,chatView,chatMsgs,chatWho,c
 var chatGroupsBox,chatNewView,gname,gmembers,gmake,gmsg,chatAddRow,chatAddInp,chatAddBtn;
 var chatPhoto=null,chatPhotoPrev=null,chatPhotoImg=null,photoCache={};
 var gListBtn=null,gListBox=null,gMemberData=[],chatDelBtn=null,chatSig="",chatStick=false;
+var delModal=null,delTitle=null,delText=null,delAction=null;
 if(chatB&&chatP&&chatBody){
 chatDot=$("chatdot");
 chatList=el("div","");chatList.id="chatlist";
@@ -486,15 +487,8 @@ var sendRow=el("div","chatrow");var camBtn=el("button","btn ghost","📷");camBt
 chatInput=el("input","inp");chatInput.placeholder="Typ een bericht";chatInput.maxLength=500;chatInput.setAttribute("aria-label","Bericht");chatSendB=el("button","btn","Stuur");sendRow.appendChild(camBtn);sendRow.appendChild(fileInp);sendRow.appendChild(chatInput);sendRow.appendChild(chatSendB);
 gListBtn.onclick=function(){if(!chatG)return;gListBox.hidden=!gListBox.hidden;if(!gListBox.hidden)renderMembers()};
 chatDelBtn.onclick=function(){
-if(chatSel){
-var f=chatSel;if(!confirm("Chat met "+f.name+" verwijderen? Alleen de berichten worden gewist, ook bij "+f.name+". "+f.name+" blijft in je lijst."))return;
-chatDelBtn.disabled=true;chatErr.hidden=true;
-chatCall("/api/social/clear",{method:"POST",body:{with:f.id}}).then(function(){chatDelBtn.disabled=false;chatSel=null;chatG=null;chatView.hidden=true;chatList.hidden=false;chatRefresh();chatPoll()}).catch(function(){chatDelBtn.disabled=false;chatErr.textContent="Verwijderen lukte niet. Probeer opnieuw.";chatErr.hidden=false});
-return}
-if(chatG){
-var g=chatG;if(!confirm("Chat van groep "+g.name+" verwijderen? Alleen de berichten worden gewist, ook bij de andere leden. De groep blijft bestaan."))return;
-chatDelBtn.disabled=true;chatErr.hidden=true;
-chatCall("/api/group/clear",{method:"POST",body:{gid:g.id}}).then(function(){chatDelBtn.disabled=false;chatSel=null;chatG=null;chatView.hidden=true;chatList.hidden=false;chatRefresh();chatPoll()}).catch(function(){chatDelBtn.disabled=false;chatErr.textContent="Verwijderen lukte niet. Probeer opnieuw.";chatErr.hidden=false})}
+if(chatSel){askChatDelete(chatSel);return}
+if(chatG){askGroupDelete(chatG)}
 };
 camBtn.onclick=function(){openChoice()};
 makeBtn.onclick=function(){camChoice.hidden=true;openCam()};
@@ -517,6 +511,12 @@ gmake=el("button","btn","Maak de groep");
 chatNewView.appendChild(nh);chatNewView.appendChild(gname);chatNewView.appendChild(gmembers);chatNewView.appendChild(gmsg);chatNewView.appendChild(gmake);
 chatNewView.appendChild(el("div","hint","Maximaal 15 leden, jij erbij. Gebruik de namen van hun account."));
 chatBody.appendChild(chatList);chatBody.appendChild(chatNewView);chatBody.appendChild(chatView);
+delModal=el("div","chatmodal");delModal.hidden=true;
+var delCard=el("div","chatmodalcard");delTitle=el("b","","");delText=el("div","hint","");
+var delRow=el("div","row");var delYes=el("button","btn","Verwijderen");delYes.type="button";var delNo=el("button","btn ghost","Annuleren");delNo.type="button";delRow.appendChild(delYes);delRow.appendChild(delNo);
+delCard.appendChild(delTitle);delCard.appendChild(delText);delCard.appendChild(delRow);delModal.appendChild(delCard);chatP.appendChild(delModal);
+delNo.onclick=function(){delModal.hidden=true;delAction=null};
+delYes.onclick=function(){var fn=delAction;delModal.hidden=true;delAction=null;if(fn)fn()};
 nback.onclick=function(){chatNewView.hidden=true;chatList.hidden=false;chatRefresh()};
 gmake.onclick=chatCreate;gmembers.onkeydown=function(e){if(e.key==="Enter")chatCreate()};
 chatAddBtn.onclick=chatAddMember;chatAddInp.onkeydown=function(e){if(e.key==="Enter")chatAddMember()};
@@ -530,8 +530,8 @@ chatFriendB.onclick=chatAsk;
 chatFriendInput.onkeydown=function(e){if(e.key==="Enter")chatAsk()};
 chatSendB.onclick=chatSend;
 chatInput.onkeydown=function(e){if(e.key==="Enter")chatSend()};
-function chatOpen(){chatP.hidden=false;chatB.setAttribute("aria-expanded","true");chatSel=null;chatG=null;chatView.hidden=true;chatNewView.hidden=true;chatList.hidden=false;chatAddRow.hidden=true;chatErr.hidden=true;chatRefresh();chatPoll();setTimeout(function(){chatFriendInput.focus()},0)}
-function chatClose(){chatP.hidden=true;chatB.setAttribute("aria-expanded","false");stopCam();chatStop()}
+function chatOpen(){chatP.hidden=false;chatB.setAttribute("aria-expanded","true");chatSel=null;chatG=null;chatView.hidden=true;chatNewView.hidden=true;chatList.hidden=false;chatAddRow.hidden=true;chatErr.hidden=true;if(delModal)delModal.hidden=true;chatRefresh();chatPoll();setTimeout(function(){chatFriendInput.focus()},0)}
+function chatClose(){chatP.hidden=true;chatB.setAttribute("aria-expanded","false");stopCam();chatStop();if(delModal)delModal.hidden=true}
 function chatStop(){if(chatTimer){clearInterval(chatTimer);chatTimer=null}}
 function chatPoll(){chatStop();chatTimer=setInterval(function(){if(chatP.hidden||document.hidden)return;if(chatSel)chatLoad();else chatRefresh()},4000)}
 function chatToast(t){var e=$("toast");if(!e)return;e.textContent=t;e.hidden=false;if(toastTimer)clearTimeout(toastTimer);toastTimer=setTimeout(function(){e.hidden=true},4000)}
@@ -582,12 +582,14 @@ item.onmouseenter=function(){item.classList.add("showx")};item.onmouseleave=func
 item.appendChild(b);item.appendChild(x);chatGroupsBox.appendChild(item)});
 setDot(chatFriends.reduce(function(a,f){return a+(f.unread||0)},0)+req.length+groups.reduce(function(a,g){return a+(g.unread||0)},0));
 }).catch(function(e){if(e.code==="login")chatFlash("Je sessie is verlopen. Log opnieuw in.")})}
+function askDelete(title,text,fn){if(!delModal)return;delTitle.textContent=title;delText.textContent=text;delAction=fn;delModal.hidden=false}
+function closeAfterDelete(){chatSel=null;chatG=null;chatView.hidden=true;chatList.hidden=false;chatRefresh();chatPoll()}
 function askChatDelete(f){
-if(!confirm("Chat met "+f.name+" verwijderen? Alleen de berichten worden gewist, ook bij "+f.name+". "+f.name+" blijft in je lijst."))return;
-chatCall("/api/social/clear",{method:"POST",body:{with:f.id}}).then(function(){chatRefresh()}).catch(function(){chatFlash("Verwijderen lukte niet. Probeer opnieuw.")})}
+askDelete("Chat verwijderen?","Alle berichten van deze chat worden gewist, ook bij "+f.name+". "+f.name+" blijft in je lijst.",function(){
+chatCall("/api/social/clear",{method:"POST",body:{with:f.id}}).then(function(){closeAfterDelete()}).catch(function(){chatFlash("Verwijderen lukte niet. Probeer opnieuw.")})})}
 function askGroupDelete(g){
-if(!confirm("Chat van groep "+g.name+" verwijderen? Alleen de berichten worden gewist, ook bij de andere leden. De groep blijft bestaan."))return;
-chatCall("/api/group/clear",{method:"POST",body:{gid:g.id}}).then(function(){chatRefresh()}).catch(function(){chatFlash("Verwijderen lukte niet. Probeer opnieuw.")})}
+askDelete("Chat verwijderen?","Alle berichten van deze groep worden gewist, ook bij de andere leden. De groep blijft bestaan.",function(){
+chatCall("/api/group/clear",{method:"POST",body:{gid:g.id}}).then(function(){closeAfterDelete()}).catch(function(){chatFlash("Verwijderen lukte niet. Probeer opnieuw.")})})}
 function chatReply(id,accept){chatCall("/api/social/reply",{method:"POST",body:{id:id,accept:accept}}).then(function(){chatRefresh()}).catch(function(){})}
 function chatAsk(){
 var n=chatFriendInput.value.trim();if(!n)return;

@@ -96,9 +96,13 @@ ul{padding-left:20px}
 .chatrow .inp{margin:0;flex:1}
 .chatrow .btn{padding:10px 14px;white-space:nowrap}
 .chatfriend{width:100%;text-align:left;cursor:pointer;font:inherit;color:inherit}
+.chatmodal{position:absolute;inset:0;background:rgba(20,25,22,.45);display:flex;align-items:center;justify-content:center;padding:16px;border-radius:14px;z-index:6}
+.chatmodal[hidden]{display:none}
+.chatmodalcard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px;max-width:320px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.chatmodalcard .row{margin:0;flex-wrap:wrap}
 .chatitem{position:relative;display:flex}
 .chatitem .chatfriend{flex:1;padding-right:32px}
-.chatx{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:1px solid var(--line);background:var(--bg);color:var(--mute);font-size:1.1rem;font-weight:700;line-height:1;cursor:pointer;padding:3px 8px;border-radius:999px;z-index:2;opacity:0}
+.chatx{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:1px solid var(--line);background:var(--bg);color:var(--mute);font-size:1.1rem;font-weight:700;line-height:1;cursor:pointer;padding:3px 8px;border-radius:999px;z-index:2;opacity:1}
 .chatitem:hover .chatx,.chatitem.showx .chatx,.chatp:hover .chatx,.chatx:focus{opacity:1}
 .chatx:hover{background:rgba(0,0,0,.08);color:var(--text)}
 @media (hover:none){.chatx{opacity:1}}
@@ -193,6 +197,6 @@ ul{padding-left:20px}
 <script src="data/nl.js"></script>
 <script src="data/fr.js"></script>
 <script src="data/subjects.js"></script>
-<script src="data/app.js?v=30"></script>
+<script src="data/app.js?v=31"></script>
 </body>
 </html>
