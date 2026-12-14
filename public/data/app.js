@@ -61,7 +61,7 @@ function boot(){
 var t="";try{t=localStorage.getItem("oefen-token")||""}catch(e){}
 if(!t){authScreen("in");return}
 clear();cur=null;setTop("Oefenen","Even inladen…");
-fetch("/api/auth/me?token="+encodeURIComponent(t),{cache:"no-store"}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(!r.ok)throw new Error("login");return j})}).then(function(j){user=j.user.name;menu()}).catch(function(){try{localStorage.removeItem("oefen-token")}catch(e){};authScreen("in")})}
+fetch("/api/auth/me?token="+encodeURIComponent(t),{cache:"no-store"}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(r.status===401)throw new Error("login");if(!r.ok)throw new Error("server");return j})}).then(function(j){user=j.user.name;menu()}).catch(function(e){if(e&&e.message==="login"){try{localStorage.removeItem("oefen-token")}catch(x){};authScreen("in")}else{try{user=localStorage.getItem("oefen-naam")||""}catch(x){};menu()}})}
 function menu(){
 clear();cur=null;setTop("Hallo "+user,"Kies een vak om te oefenen.");
 var inv=new URLSearchParams(location.search).get("battle");

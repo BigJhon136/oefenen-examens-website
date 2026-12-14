@@ -92,9 +92,16 @@ function newCode() {
 function validCode(value) {
   return typeof value === "string" && /^[A-Z2-9]{5}$/.test(value);
 }
+async function retry(fn, times) {
+  let last = null;
+  for (let i = 0; i < times; i++) {
+    try { return await fn(); } catch (e) { last = e; await new Promise((r) => setTimeout(r, 150 + i * 150)); }
+  }
+  throw last;
+}
 function ready(env) {
   if (!schema) {
-    schema = env.DB.batch([
+    schema = retry(() => env.DB.batch([
       env.DB.prepare("CREATE TABLE IF NOT EXISTS battles (code TEXT PRIMARY KEY, subject TEXT NOT NULL, qids TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL, rnd INTEGER NOT NULL DEFAULT 0, revealed INTEGER NOT NULL DEFAULT 0, mode TEXT NOT NULL DEFAULT 'quiz', rstart INTEGER NOT NULL DEFAULT 0)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS bplayers (code TEXT NOT NULL, pid TEXT NOT NULL, name TEXT NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY (code,pid))"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS banswers (code TEXT NOT NULL, pid TEXT NOT NULL, qi INTEGER NOT NULL, ok INTEGER NOT NULL, at INTEGER NOT NULL DEFAULT 0, pts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (code,pid,qi))"),
@@ -114,7 +121,7 @@ function ready(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS calls (id TEXT PRIMARY KEY, a TEXT NOT NULL, b TEXT NOT NULL, kind TEXT NOT NULL, offer TEXT, answer TEXT, ice_a TEXT, ice_b TEXT, status TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, gid TEXT)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS gcalls (gid TEXT PRIMARY KEY, kind TEXT NOT NULL, host TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, status TEXT NOT NULL)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS gcall_members (gid TEXT NOT NULL, uid TEXT NOT NULL, joined INTEGER NOT NULL, PRIMARY KEY (gid,uid))"),
-    ]).then(async () => {
+    ]), 3).then(async () => {
       for (const sql of ["ALTER TABLE battles ADD COLUMN rnd INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN revealed INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN mode TEXT NOT NULL DEFAULT 'quiz'", "ALTER TABLE banswers ADD COLUMN at INTEGER NOT NULL DEFAULT 0", "ALTER TABLE banswers ADD COLUMN pts INTEGER NOT NULL DEFAULT 0", "ALTER TABLE messages ADD COLUMN photo TEXT", "ALTER TABLE gmessages ADD COLUMN photo TEXT", "ALTER TABLE calls ADD COLUMN gid TEXT", "ALTER TABLE battles ADD COLUMN rstart INTEGER NOT NULL DEFAULT 0"]) {
         try { await env.DB.prepare(sql).run(); } catch {}
       }

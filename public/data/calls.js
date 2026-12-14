@@ -14,12 +14,15 @@ var title=el("b","calltitle","");
 var status=el("div","hint callstatus","Verbinden…");
 var grid=el("div","callgrid");
 var localV=document.createElement("video");localV.className="calllocal";localV.autoplay=true;localV.muted=true;localV.playsInline=true;localV.setAttribute("playsinline","");
+var stage=el("div","callstage");
+var tapEl=el("div","calltap","Klik om het beeld te starten");tapEl.hidden=true;
 var row=el("div","row callrow");
 var smallB=el("button","btn ghost","Kleiner");smallB.type="button";
 var muteB=el("button","btn ghost","🔇 Geluid uit");muteB.type="button";
 var hangB=el("button","btn","Ophangen");hangB.type="button";
 row.appendChild(smallB);row.appendChild(muteB);row.appendChild(hangB);
-card.appendChild(title);card.appendChild(status);card.appendChild(grid);card.appendChild(localV);card.appendChild(row);
+stage.appendChild(grid);stage.appendChild(tapEl);
+card.appendChild(title);card.appendChild(status);card.appendChild(stage);card.appendChild(localV);card.appendChild(row);
 panel.appendChild(card);document.body.appendChild(panel);
 
 var popEl=el("div","callpopwrap");popEl.hidden=true;
@@ -88,9 +91,7 @@ throw e})}
 var ICE={"iceServers":[
 {urls:"stun:stun.l.google.com:19302"},
 {urls:"stun:stun1.l.google.com:19302"},
-{urls:"turn:openrelay.metered.ca:80",username:"openrelayproject",credential:"openrelayproject"},
-{urls:"turn:openrelay.metered.ca:443",username:"openrelayproject",credential:"openrelayproject"},
-{urls:"turn:openrelay.metered.ca:443?transport=tcp",username:"openrelayproject",credential:"openrelayproject"}
+{urls:"stun:stun.cloudflare.com:3478"}
 ]};
 function sendIce(rowId,c){chatCall("/api/call/ice",{method:"POST",body:{id:rowId,ice:JSON.stringify(c)}}).catch(function(){})}
 function flushIce(p){
@@ -140,7 +141,7 @@ function startOne(kind,who){
 if(ctx||starting)return;
 starting=true;
 myIdLoad(function(){
-ctx={mode:"one",kind:kind,title:who.name,other:who.id,gid:""};
+ctx={mode:"one",kind:kind,title:who.name,other:who.id,gid:"",started:Date.now()};
 openPanel(kind,who.name);
 getMedia(kind).then(function(s){
 localStream=s;localV.srcObject=s;play(localV);
@@ -151,7 +152,7 @@ function startGroup(kind,g){
 if(ctx||starting)return;
 starting=true;
 myIdLoad(function(){
-ctx={mode:"group",kind:kind,title:g.name||"Groep",gid:g.id};
+ctx={mode:"group",kind:kind,title:g.name||"Groep",gid:g.id,started:Date.now()};
 openPanel(kind,g.name||"Groep");
 getMedia(kind).then(function(s){
 localStream=s;localV.srcObject=s;play(localV);
@@ -163,7 +164,7 @@ function acceptOne(){
 var job=popJob;if(!job||ctx||job.type!=="one")return;
 popEl.hidden=true;popJob=null;starting=true;
 myIdLoad(function(){
-ctx={mode:"one",kind:job.kind,title:job.name,other:job.other,gid:""};
+ctx={mode:"one",kind:job.kind,title:job.name,other:job.other,gid:"",started:Date.now()};
 openPanel(job.kind,job.name);
 getMedia(job.kind).then(function(s){
 localStream=s;localV.srcObject=s;play(localV);
@@ -177,7 +178,7 @@ function acceptGroup(){
 var job=popJob;if(!job||ctx||job.type!=="group")return;
 popEl.hidden=true;popJob=null;starting=true;
 myIdLoad(function(){
-ctx={mode:"group",kind:job.kind,title:job.name,gid:job.gid};
+ctx={mode:"group",kind:job.kind,title:job.name,gid:job.gid,started:Date.now()};
 openPanel(job.kind,job.name);
 getMedia(job.kind).then(function(s){
 localStream=s;localV.srcObject=s;play(localV);
@@ -262,7 +263,9 @@ if(!localStream)return;
 muted=!muted;
 localStream.getAudioTracks().forEach(function(t){t.enabled=!muted});
 muteB.textContent=muted?"🔊 Geluid aan":"🔇 Geluid uit"};
-panel.onclick=function(){Object.keys(peers).forEach(function(k){play(peers[k].video)});play(localV)};
+function playAll(){Object.keys(peers).forEach(function(k){play(peers[k].video)});play(localV)}
+panel.onclick=playAll;
+tapEl.onclick=function(e){e.stopPropagation();playAll();tapEl.hidden=true};
 
 setInterval(function(){
 if(chatOff()||!chatToken()||document.hidden||ctx)return;
@@ -274,7 +277,11 @@ for(var k in peers){var p=peers[k];
 if(p.pc.connectionState==="connected")connected++;
 if(!p.video.srcObject)waiting=true;
 if(p.video.dataset.needtap==="1")needTap=true}
-if(needTap)return;
-if(connected&&waiting)status.textContent="Verbonden. Wacht op het beeld van de ander…";
+tapEl.hidden=!needTap;
+if(needTap){status.textContent="Klik op het scherm om het beeld te starten.";return}
+var age=Date.now()-(ctx.started||Date.now());
+if(!connected&&age>20000)status.textContent="De verbinding lukt niet. Probeer opnieuw.";
+else if(connected&&waiting&&age>9000)status.textContent="De ander stuurt geen beeld. Vraag of de camera aan staat.";
+else if(connected&&waiting)status.textContent="Verbonden. Wacht op het beeld van de ander…";
 },2500);
 })();

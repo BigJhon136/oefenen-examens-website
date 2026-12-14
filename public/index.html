@@ -160,6 +160,9 @@ ul{padding-left:20px}
 .callcard{position:relative;width:min(620px,96vw);max-height:94vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px;box-shadow:0 14px 40px rgba(0,0,0,.35)}
 .callcard .calltitle{text-align:center;font-size:1.05rem}
 .callcard .callstatus{text-align:center}
+.callstage{position:relative}
+.calltap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:12px;border-radius:12px;background:rgba(0,0,0,.62);color:#fff;font-weight:700;cursor:pointer;z-index:2}
+.calltap[hidden]{display:none}
 .callgrid{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
 .callgrid .callv{width:100%;min-height:150px;max-height:60vh;border-radius:12px;background:#000;object-fit:cover}
 .callgrid.multi .callv{width:calc(50% - 4px);max-height:32vh}
@@ -243,7 +246,7 @@ ul{padding-left:20px}
 <script src="data/nl.js"></script>
 <script src="data/fr.js"></script>
 <script src="data/subjects.js"></script>
-<script src="data/app.js?v=52"></script>
-<script src="data/calls.js?v=52"></script>
+<script src="data/app.js?v=54"></script>
+<script src="data/calls.js?v=54"></script>
 </body>
 </html>
