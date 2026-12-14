@@ -758,17 +758,18 @@ chatBootRefresh=chatRefresh;
 var BUILD=(function(){var s=document.querySelector('script[src*="data/app.js"]');var m=s&&s.src.match(/[?&]v=([0-9]+)/);return m?m[1]:"0"})();
 var updBox=el("div","update");updBox.id="updatebox";updBox.hidden=true;
 var updText=el("div","");updText.appendChild(el("b","","Er is een update."));updText.appendChild(el("small","","Herlaad de pagina om de nieuwe versie te gebruiken."));
-var updBtn=el("button","btn","Herlaad");updBtn.onclick=function(){location.reload()};
+var updBtn=el("button","btn","Herlaad");updBtn.onclick=function(){var u=new URL(location.href);u.searchParams.set("u",String(Date.now()));location.replace(u.toString())};
 var updDismissed=false;
 var updX=el("button","btn ghost","×");updX.setAttribute("aria-label","Sluit de melding");updX.onclick=function(){updDismissed=true;updBox.hidden=true};
 updBox.appendChild(updText);updBox.appendChild(updBtn);updBox.appendChild(updX);
 document.body.appendChild(updBox);
-function checkUpdate(){
-fetch("/?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.text()}).then(function(html){
-var m=html.match(/data\/app\.js\?v=([0-9]+)/);
+function applyUpdate(html){
+var m=String(html||"").match(/data\/app\.js\?v=([0-9]+)/);
 if(!m)return;
-if(m[1]!==BUILD&&!updDismissed)updBox.hidden=false
-}).catch(function(){})}
+if(m[1]!==BUILD&&!updDismissed)updBox.hidden=false}
+function checkUpdate(){
+fetch(location.pathname,{cache:"reload"}).then(function(r){if(!r.ok)throw new Error("x");return r.text()}).then(applyUpdate).catch(function(){
+fetch("/?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.text()}).then(applyUpdate).catch(function(){})})}
 setTimeout(checkUpdate,8000);
 setInterval(checkUpdate,60000);
 
