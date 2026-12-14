@@ -73,7 +73,7 @@ async function makeSession(env, uid) {
 }
 async function userOf(env, token) {
   if (typeof token !== "string" || token.length < 20 || token.length > 60) return null;
-  const row = await env.DB.prepare("SELECT u.id, u.name, s.created FROM sessions s JOIN users u ON u.id = s.uid WHERE s.token = ?").bind(token).first();
+  const row = await env.DB.prepare("SELECT u.id, u.name, u.avatar, s.created FROM sessions s JOIN users u ON u.id = s.uid WHERE s.token = ?").bind(token).first();
   if (!row) return null;
   if (Date.now() - Number(row.created) > SESSION_AGE) {
     await env.DB.prepare("DELETE FROM sessions WHERE token = ?").bind(token).run();
@@ -81,7 +81,7 @@ async function userOf(env, token) {
   }
   const now = Date.now();
   try { await env.DB.prepare("UPDATE sessions SET seen = ? WHERE token = ? AND seen < ?").bind(now, token, now - 30000).run(); } catch {}
-  return { id: row.id, name: row.name };
+  return { id: row.id, name: row.name, avatar: row.avatar || null };
 }
 function newCode() {
   const bytes = crypto.getRandomValues(new Uint8Array(5));
@@ -99,7 +99,7 @@ async function retry(fn, times) {
   }
   throw last;
 }
-const SCHEMA_VERSION = "13";
+const SCHEMA_VERSION = "14";
 function ready(env) {
   if (!schema) {
     schema = (async () => {
@@ -128,7 +128,7 @@ function ready(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS gcalls (gid TEXT PRIMARY KEY, kind TEXT NOT NULL, host TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, status TEXT NOT NULL)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS gcall_members (gid TEXT NOT NULL, uid TEXT NOT NULL, joined INTEGER NOT NULL, PRIMARY KEY (gid,uid))"),
     ]), 3);
-      for (const sql of ["ALTER TABLE battles ADD COLUMN rnd INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN revealed INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN mode TEXT NOT NULL DEFAULT 'quiz'", "ALTER TABLE banswers ADD COLUMN at INTEGER NOT NULL DEFAULT 0", "ALTER TABLE banswers ADD COLUMN pts INTEGER NOT NULL DEFAULT 0", "ALTER TABLE messages ADD COLUMN photo TEXT", "ALTER TABLE gmessages ADD COLUMN photo TEXT", "ALTER TABLE calls ADD COLUMN gid TEXT", "ALTER TABLE battles ADD COLUMN rstart INTEGER NOT NULL DEFAULT 0"]) {
+      for (const sql of ["ALTER TABLE battles ADD COLUMN rnd INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN revealed INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN mode TEXT NOT NULL DEFAULT 'quiz'", "ALTER TABLE banswers ADD COLUMN at INTEGER NOT NULL DEFAULT 0", "ALTER TABLE banswers ADD COLUMN pts INTEGER NOT NULL DEFAULT 0", "ALTER TABLE messages ADD COLUMN photo TEXT", "ALTER TABLE gmessages ADD COLUMN photo TEXT", "ALTER TABLE calls ADD COLUMN gid TEXT", "ALTER TABLE battles ADD COLUMN rstart INTEGER NOT NULL DEFAULT 0", "ALTER TABLE users ADD COLUMN avatar TEXT"]) {
         try { await env.DB.prepare(sql).run(); } catch {}
       }
       try {
@@ -433,7 +433,7 @@ async function groupChat(env, me, gid) {
   const readsRows = await env.DB.prepare("SELECT uid, last FROM greads WHERE gid = ?").bind(gid).all();
   const reads = new Map((readsRows.results || []).map((r) => [r.uid, Number(r.last) || 0]));
   const rows = await env.DB.prepare(
-    "SELECT m.from_uid, m.body, m.created, m.photo, u.name FROM gmessages m JOIN users u ON u.id = m.from_uid WHERE m.gid = ? ORDER BY m.created DESC LIMIT 80"
+    "SELECT m.from_uid, m.body, m.created, m.photo, u.name, u.avatar FROM gmessages m JOIN users u ON u.id = m.from_uid WHERE m.gid = ? ORDER BY m.created DESC LIMIT 80"
   ).bind(gid).all();
   await env.DB.prepare("INSERT OR REPLACE INTO greads (gid, uid, last) VALUES (?,?,?)").bind(gid, me.id, Date.now()).run();
   const memberList = (members.results || []).map((r) => ({ id: r.id, name: r.name }));
@@ -448,7 +448,7 @@ async function groupChat(env, me, gid) {
       if (r.from_uid === me.id) {
         for (const member of memberList) if (member.id !== me.id && (reads.get(member.id) || 0) >= created) { seenBy++; seenNames.push(member.name); }
       }
-      return { mine: r.from_uid === me.id, name: r.name, body: r.body, created, seenBy, seenNames, photo: r.photo || null };
+      return { mine: r.from_uid === me.id, name: r.name, avatar: r.avatar || null, body: r.body, created, seenBy, seenNames, photo: r.photo || null };
     }),
   });
 }
@@ -613,21 +613,21 @@ async function groupCallLeave(env, me, body) {
 }
 async function socialState(env, me) {
   const friends = await env.DB.prepare(
-    "SELECT u.id, u.name, EXISTS(SELECT 1 FROM sessions s WHERE s.uid = u.id AND s.seen > ?) AS online FROM friends f JOIN users u ON (u.id = f.a OR u.id = f.b) WHERE (f.a = ? OR f.b = ?) AND u.id <> ? ORDER BY u.name COLLATE NOCASE"
+    "SELECT u.id, u.name, u.avatar, EXISTS(SELECT 1 FROM sessions s WHERE s.uid = u.id AND s.seen > ?) AS online FROM friends f JOIN users u ON (u.id = f.a OR u.id = f.b) WHERE (f.a = ? OR f.b = ?) AND u.id <> ? ORDER BY u.name COLLATE NOCASE"
   ).bind(Date.now() - 90000, me.id, me.id, me.id).all();
   const unread = await env.DB.prepare("SELECT from_uid AS who, COUNT(*) AS n FROM messages WHERE seen = 0 AND from_uid <> ? GROUP BY from_uid").bind(me.id).all();
   const counts = new Map((unread.results || []).map((r) => [r.who, Number(r.n) || 0]));
-  const list = (friends.results || []).map((f) => ({ id: f.id, name: f.name, unread: counts.get(f.id) || 0, online: Number(f.online) === 1 }));
+  const list = (friends.results || []).map((f) => ({ id: f.id, name: f.name, avatar: f.avatar || null, unread: counts.get(f.id) || 0, online: Number(f.online) === 1 }));
   const requests = await env.DB.prepare(
-    "SELECT u.id, u.name FROM friendreq r JOIN users u ON u.id = r.from_uid WHERE r.to_uid = ? ORDER BY r.created"
+    "SELECT u.id, u.name, u.avatar FROM friendreq r JOIN users u ON u.id = r.from_uid WHERE r.to_uid = ? ORDER BY r.created"
   ).bind(me.id).all();
   const sent = await env.DB.prepare(
     "SELECT u.name FROM friendreq r JOIN users u ON u.id = r.to_uid WHERE r.from_uid = ? ORDER BY r.created"
   ).bind(me.id).all();
   return json({
-    me: { id: me.id, name: me.name },
+    me: { id: me.id, name: me.name, avatar: me.avatar || null },
     friends: list,
-    requests: (requests.results || []).map((r) => ({ id: r.id, name: r.name })),
+    requests: (requests.results || []).map((r) => ({ id: r.id, name: r.name, avatar: r.avatar || null })),
     sent: (sent.results || []).map((r) => r.name),
     groups: await groupsOf(env, me),
   });
@@ -671,6 +671,21 @@ async function savePhoto(env, image) {
   await env.DB.prepare("INSERT INTO photos (id, data, created) VALUES (?,?,?)").bind(id, image, Date.now()).run();
   return id;
 }
+async function profileAvatar(env, me, body) {
+  const image = typeof body.image === "string" ? body.image : "";
+  if (!image) {
+    const old = await env.DB.prepare("SELECT avatar FROM users WHERE id = ?").bind(me.id).first();
+    await env.DB.prepare("UPDATE users SET avatar = NULL WHERE id = ?").bind(me.id).run();
+    if (old && old.avatar) { try { await env.DB.prepare("DELETE FROM photos WHERE id = ?").bind(old.avatar).run(); } catch {} }
+    return json({ ok: true, avatar: null });
+  }
+  const id = await savePhoto(env, image);
+  if (id === "bad") return fail("bad_image", 400);
+  const old = await env.DB.prepare("SELECT avatar FROM users WHERE id = ?").bind(me.id).first();
+  await env.DB.prepare("UPDATE users SET avatar = ? WHERE id = ?").bind(id, me.id).run();
+  if (old && old.avatar) { try { await env.DB.prepare("DELETE FROM photos WHERE id = ?").bind(old.avatar).run(); } catch {} }
+  return json({ ok: true, avatar: id });
+}
 async function socialPhoto(env, id) {
   if (!id) return fail("invalid");
   const row = await env.DB.prepare("SELECT data FROM photos WHERE id = ?").bind(id).first();
@@ -702,9 +717,9 @@ async function socialClear(env, me, body) {
   return json({ ok: true });
 }
 async function publicChat(env, me) {
-  const rows = await env.DB.prepare("SELECT m.from_uid, m.body, m.created, m.photo, u.name FROM gmessages m JOIN users u ON u.id = m.from_uid WHERE m.gid = 'public' ORDER BY m.created DESC LIMIT 80").all();
+  const rows = await env.DB.prepare("SELECT m.from_uid, m.body, m.created, m.photo, u.name, u.avatar FROM gmessages m JOIN users u ON u.id = m.from_uid WHERE m.gid = 'public' ORDER BY m.created DESC LIMIT 80").all();
   return json({
-    messages: (rows.results || []).reverse().map((r) => ({ mine: r.from_uid === me.id, name: r.name, body: r.body, created: Number(r.created) || 0, photo: r.photo || null })),
+    messages: (rows.results || []).reverse().map((r) => ({ mine: r.from_uid === me.id, name: r.name, avatar: r.avatar || null, body: r.body, created: Number(r.created) || 0, photo: r.photo || null })),
   });
 }
 async function publicSend(env, me, body) {
@@ -752,8 +767,8 @@ async function socialChat(env, me, withId) {
   const rows = await env.DB.prepare("SELECT from_uid, body, created, seen, photo FROM messages WHERE pair = ? ORDER BY created DESC LIMIT 60").bind(pair).all();
   await env.DB.prepare("UPDATE messages SET seen = 1 WHERE pair = ? AND from_uid <> ? AND seen = 0").bind(pair, me.id).run();
   const messages = (rows.results || []).reverse().map((r) => ({ mine: r.from_uid === me.id, body: r.body, created: Number(r.created) || 0, seen: Number(r.seen) === 1, photo: r.photo || null }));
-  const other = await env.DB.prepare("SELECT name FROM users WHERE id = ?").bind(withId).first();
-  return json({ messages, name: other ? other.name : "" });
+  const other = await env.DB.prepare("SELECT name, avatar FROM users WHERE id = ?").bind(withId).first();
+  return json({ messages, name: other ? other.name : "", avatar: other ? other.avatar || null : null });
 }
 async function register(env, body) {
   const name = cleanName(body.name);
@@ -772,16 +787,16 @@ async function register(env, body) {
     return fail("name_taken", 409);
   }
   const token = await makeSession(env, id);
-  return json({ token, user: { id, name } });
+  return json({ token, user: { id, name, avatar: null } });
 }
 async function login(env, body) {
   const name = userKey(typeof body.name === "string" ? body.name : "");
   const pass = typeof body.pass === "string" ? body.pass : "";
   if (!name || !pass) return fail("invalid");
-  const row = await env.DB.prepare("SELECT id, name, pass FROM users WHERE uname = ?").bind(name).first();
+  const row = await env.DB.prepare("SELECT id, name, pass, avatar FROM users WHERE uname = ?").bind(name).first();
   if (!row || !(await checkPass(pass, row.pass))) return fail("wrong_login", 401);
   const token = await makeSession(env, row.id);
-  return json({ token, user: { id: row.id, name: row.name } });
+  return json({ token, user: { id: row.id, name: row.name, avatar: row.avatar || null } });
 }
 async function logout(env, body) {
   const token = typeof body.token === "string" ? body.token : "";
@@ -792,7 +807,7 @@ async function api(request, env) {
   const url = new URL(request.url);
   const isAuth = url.pathname.startsWith("/api/auth/");
   const isPub = url.pathname.startsWith("/api/public/");
-  const isSocial = url.pathname.startsWith("/api/social/") || url.pathname.startsWith("/api/group/") || isPub;
+  const isSocial = url.pathname.startsWith("/api/social/") || url.pathname.startsWith("/api/group/") || url.pathname.startsWith("/api/profile/") || isPub;
   const isGroup = url.pathname.startsWith("/api/group/");
   const isCall = url.pathname.startsWith("/api/call/");
   const isState = url.pathname === "/api/battle/state";
@@ -864,6 +879,7 @@ async function api(request, env) {
     if (request.method !== "POST") return fail("method", 405);
     const sbody = await readBody(request, 600000);
     if (!sbody) return fail("invalid");
+    if (url.pathname === "/api/profile/avatar") return profileAvatar(env, me, sbody);
     if (url.pathname === "/api/social/ask") return socialAsk(env, me, sbody);
     if (url.pathname === "/api/social/reply") return socialReply(env, me, sbody);
     if (url.pathname === "/api/social/send") return socialSend(env, me, sbody);
