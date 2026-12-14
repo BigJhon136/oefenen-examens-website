@@ -5,6 +5,7 @@ const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const MAX_PLAYERS = 4;
 const MAX_QIDS = 30;
 const MAX_AGE = 6 * 60 * 60 * 1000;
+const ROUND_MS = 20000;
 const BAD = ["kanker", "kut", "hoer", "slet", "eikel", "klootzak", "mongool", "flikker", "idioot", "debiel", "achterlijk", "porno", "fuck", "shit", "bitch", "cunt", "nazi", "neuk", "klere", "godver", "trut", "sukkel", "lul", "seks", "penis", "anus", "homo", "poep", "reet", "kont"];
 
 let schema = null;
@@ -94,7 +95,7 @@ function validCode(value) {
 function ready(env) {
   if (!schema) {
     schema = env.DB.batch([
-      env.DB.prepare("CREATE TABLE IF NOT EXISTS battles (code TEXT PRIMARY KEY, subject TEXT NOT NULL, qids TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL, rnd INTEGER NOT NULL DEFAULT 0, revealed INTEGER NOT NULL DEFAULT 0, mode TEXT NOT NULL DEFAULT 'quiz')"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS battles (code TEXT PRIMARY KEY, subject TEXT NOT NULL, qids TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL, rnd INTEGER NOT NULL DEFAULT 0, revealed INTEGER NOT NULL DEFAULT 0, mode TEXT NOT NULL DEFAULT 'quiz', rstart INTEGER NOT NULL DEFAULT 0)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS bplayers (code TEXT NOT NULL, pid TEXT NOT NULL, name TEXT NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY (code,pid))"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS banswers (code TEXT NOT NULL, pid TEXT NOT NULL, qi INTEGER NOT NULL, ok INTEGER NOT NULL, at INTEGER NOT NULL DEFAULT 0, pts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (code,pid,qi))"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL, uname TEXT NOT NULL UNIQUE, pass TEXT NOT NULL, created INTEGER NOT NULL)"),
@@ -114,7 +115,7 @@ function ready(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS gcalls (gid TEXT PRIMARY KEY, kind TEXT NOT NULL, host TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, status TEXT NOT NULL)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS gcall_members (gid TEXT NOT NULL, uid TEXT NOT NULL, joined INTEGER NOT NULL, PRIMARY KEY (gid,uid))"),
     ]).then(async () => {
-      for (const sql of ["ALTER TABLE battles ADD COLUMN rnd INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN revealed INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN mode TEXT NOT NULL DEFAULT 'quiz'", "ALTER TABLE banswers ADD COLUMN at INTEGER NOT NULL DEFAULT 0", "ALTER TABLE banswers ADD COLUMN pts INTEGER NOT NULL DEFAULT 0", "ALTER TABLE messages ADD COLUMN photo TEXT", "ALTER TABLE gmessages ADD COLUMN photo TEXT", "ALTER TABLE calls ADD COLUMN gid TEXT"]) {
+      for (const sql of ["ALTER TABLE battles ADD COLUMN rnd INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN revealed INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN mode TEXT NOT NULL DEFAULT 'quiz'", "ALTER TABLE banswers ADD COLUMN at INTEGER NOT NULL DEFAULT 0", "ALTER TABLE banswers ADD COLUMN pts INTEGER NOT NULL DEFAULT 0", "ALTER TABLE messages ADD COLUMN photo TEXT", "ALTER TABLE gmessages ADD COLUMN photo TEXT", "ALTER TABLE calls ADD COLUMN gid TEXT", "ALTER TABLE battles ADD COLUMN rstart INTEGER NOT NULL DEFAULT 0"]) {
         try { await env.DB.prepare(sql).run(); } catch {}
       }
       try {
@@ -147,9 +148,15 @@ async function readBody(request, limit = 4000) {
   }
 }
 async function getState(env, code, pid) {
-  const battle = await env.DB.prepare("SELECT code, subject, qids, status, rnd, revealed, mode FROM battles WHERE code = ?").bind(code).first();
+  const battle = await env.DB.prepare("SELECT code, subject, qids, status, rnd, revealed, mode, rstart FROM battles WHERE code = ?").bind(code).first();
   if (!battle) return null;
   const round = Number(battle.rnd) || 0;
+  const rstart = Number(battle.rstart) || 0;
+  const ends = battle.status === "playing" && rstart ? rstart + ROUND_MS : 0;
+  if (battle.status === "playing" && Number(battle.revealed) !== 1 && ends && Date.now() >= ends) {
+    await env.DB.prepare("UPDATE battles SET revealed = 1 WHERE code = ? AND status = 'playing' AND revealed = 0").bind(code).run();
+    battle.revealed = 1;
+  }
   const rows = await env.DB.prepare(
     "SELECT p.pid, p.name, (SELECT COALESCE(SUM(a.pts),0) FROM banswers a WHERE a.code = p.code AND a.pid = p.pid) AS score, (SELECT COUNT(*) FROM banswers a WHERE a.code = p.code AND a.pid = p.pid AND a.qi = ?) AS answered, (SELECT a.ok FROM banswers a WHERE a.code = p.code AND a.pid = p.pid AND a.qi = ?) AS ok, (SELECT a.at FROM banswers a WHERE a.code = p.code AND a.pid = p.pid AND a.qi = ?) AS at, (SELECT a.pts FROM banswers a WHERE a.code = p.code AND a.pid = p.pid AND a.qi = ?) AS pts FROM bplayers p WHERE p.code = ? ORDER BY p.rowid"
   ).bind(round, round, round, round, code).all();
@@ -193,6 +200,7 @@ async function getState(env, code, pid) {
     status: battle.status,
     round: Number(battle.rnd) || 0,
     revealed,
+    ends,
     mode: battle.mode === "type" ? "type" : "quiz",
     players,
     fastest,
@@ -253,7 +261,7 @@ async function start(env, body) {
   const host = await env.DB.prepare("SELECT pid FROM bplayers WHERE code = ? ORDER BY rowid LIMIT 1").bind(code).first();
   if (!host || host.pid !== pid) return fail("not_host", 403);
   if (battle.status === "lobby") {
-    await env.DB.prepare("UPDATE battles SET status = 'playing', rnd = 0, revealed = 0 WHERE code = ?").bind(code).run();
+    await env.DB.prepare("UPDATE battles SET status = 'playing', rnd = 0, revealed = 0, rstart = ? WHERE code = ?").bind(Date.now(), code).run();
     await env.DB.prepare("UPDATE bplayers SET seen = ? WHERE code = ?").bind(Date.now(), code).run();
   }
   return json({ state: await getState(env, code, pid) });
@@ -263,7 +271,7 @@ async function answer(env, body) {
   const pid = typeof body.pid === "string" ? body.pid : "";
   const ok = body.ok === 1 || body.ok === true ? 1 : 0;
   if (!validCode(code) || !pid) return fail("invalid");
-  const battle = await env.DB.prepare("SELECT qids, status, rnd, revealed FROM battles WHERE code = ?").bind(code).first();
+  const battle = await env.DB.prepare("SELECT qids, status, rnd, revealed, rstart FROM battles WHERE code = ?").bind(code).first();
   if (!battle) return fail("not_found", 404);
   if (battle.status !== "playing" || Number(battle.revealed) === 1) return fail("not_playing", 409);
   const round = Number(battle.rnd) || 0;
@@ -271,6 +279,7 @@ async function answer(env, body) {
   const member = await env.DB.prepare("SELECT pid FROM bplayers WHERE code = ? AND pid = ?").bind(code, pid).first();
   if (!member) return fail("not_member", 403);
   const now = Date.now();
+  if (Number(battle.rstart) && now - Number(battle.rstart) > ROUND_MS) return fail("time", 409);
   await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO banswers (code, pid, qi, ok, at, pts) VALUES (?,?,?,?,?,0)").bind(code, pid, round, ok, now),
     env.DB.prepare("UPDATE bplayers SET seen = ? WHERE code = ? AND pid = ?").bind(now, code, pid),
@@ -333,10 +342,11 @@ async function next(env, body) {
   if (Number(battle.revealed) !== 1) return fail("not_revealed", 409);
   const total = JSON.parse(battle.qids).length;
   const round = (Number(battle.rnd) || 0) + 1;
+  const now = Date.now();
   if (round >= total) {
-    await env.DB.prepare("UPDATE battles SET status = 'done', rnd = ?, revealed = 0 WHERE code = ?").bind(round, code).run();
+    await env.DB.prepare("UPDATE battles SET status = 'done', rnd = ?, revealed = 0, rstart = 0 WHERE code = ?").bind(round, code).run();
   } else {
-    await env.DB.prepare("UPDATE battles SET rnd = ?, revealed = 0 WHERE code = ?").bind(round, code).run();
+    await env.DB.prepare("UPDATE battles SET rnd = ?, revealed = 0, rstart = ? WHERE code = ?").bind(round, now, code).run();
   }
   return json({ state: await getState(env, code, pid) });
 }

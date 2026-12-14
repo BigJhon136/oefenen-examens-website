@@ -268,6 +268,13 @@ if(B.sig===sig)return;
 B.sig=sig;B.screen=screen;B.round=s.round;
 if(screen==="lobby")lobbyUI(s);else if(screen==="play")playUI(s);else if(screen==="wait")waitUI(s);else if(screen==="reveal")revealUI(s);else doneUI(s)}
 function poll(){stopPoll();pollT=setInterval(function(){if(!B)return;getState(B.code,B.pid).then(updateLive).catch(function(){})},1200)}
+function timerText(){
+var s=B&&B.state;if(!s||!s.ends||s.revealed||s.status!=="playing")return "";
+var left=Math.max(0,Math.ceil((Number(s.ends)-Date.now())/1000));return left+" s"}
+setInterval(function(){
+var list=document.querySelectorAll(".btimer");if(!list.length)return;
+var t=timerText();for(var i=0;i<list.length;i++){if(!t){list[i].style.display="none";continue}list[i].style.display="";list[i].textContent=t}
+},250);
 function battleView(s){B.screen="";B.round=-1;B.sig="";updateLive(s)}
 function battleHome(){
 stopPoll();keyNext=null;var a=$("app");a.innerHTML="";
@@ -330,7 +337,7 @@ B.state=s;B.screen="play";B.round=s.round;keyNext=null;var a=$("app");a.innerHTM
 var idx=s.round,q=qOf(s.qids[idx]);
 if(!q){a.appendChild(el("p","sub","Deze vraag is niet gevonden."));return}
 var bar=el("div","bar");var bi=el("i");bi.style.width=(idx/s.qids.length*100)+"%";bar.appendChild(bi);a.appendChild(bar);
-var c=el("div","card");var sc=subj(s.subject);c.appendChild(el("div","tag",(sc?sc.T[q[0]]:"Battle")+" · vraag "+(idx+1)+" van "+s.qids.length));c.appendChild(el("div","q",q[1]));
+var c=el("div","card");var sc=subj(s.subject);c.appendChild(el("div","tag",(sc?sc.T[q[0]]:"Battle")+" · vraag "+(idx+1)+" van "+s.qids.length));var btm=el("div","btimer","");c.appendChild(btm);c.appendChild(el("div","q",q[1]));
 var ans=false,ok=false;
 var cb=el("button","btn","Controleer");cb.style.marginTop="6px";
 function showResult(text,good){
@@ -371,7 +378,7 @@ function waitUI(s){
 B.state=s;B.screen="wait";B.round=s.round;keyNext=null;var a=$("app");a.innerHTML="";a.appendChild(scoreBox(s));
 var c=el("div","card");c.appendChild(el("div","tag","Vraag "+(s.round+1)+" van "+s.qids.length));c.appendChild(el("div","q","Je antwoord is binnen."));
 var list=el("div","sb");s.players.forEach(function(p){var r=el("div","sbr"+(p.pid===B.pid?" me":""));r.appendChild(el("span","sbn",p.name));r.appendChild(el("b","",p.answered?"✓ klaar":"nog niet"));list.appendChild(r)});
-c.appendChild(list);c.appendChild(el("p","","De vraag gaat verder als iedereen heeft geantwoord. Dan zie je wie juist was."));a.appendChild(c)}
+c.appendChild(list);var wtm=el("div","btimer","");c.appendChild(wtm);c.appendChild(el("p","","De vraag stopt na 20 seconden, ook als niet iedereen heeft geantwoord. Dan zie je wie juist was."));a.appendChild(c)}
 function revealUI(s){
 B.state=s;B.screen="reveal";B.round=s.round;keyNext=null;var a=$("app");a.innerHTML="";a.appendChild(scoreBox(s));
 var q=qOf(s.qids[s.round]);
