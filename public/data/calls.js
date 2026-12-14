@@ -15,9 +15,10 @@ var status=el("div","hint callstatus","Verbinden…");
 var grid=el("div","callgrid");
 var localV=document.createElement("video");localV.className="calllocal";localV.autoplay=true;localV.muted=true;localV.playsInline=true;localV.setAttribute("playsinline","");
 var row=el("div","row callrow");
+var smallB=el("button","btn ghost","Kleiner");smallB.type="button";
 var muteB=el("button","btn ghost","🔇 Geluid uit");muteB.type="button";
 var hangB=el("button","btn","Ophangen");hangB.type="button";
-row.appendChild(muteB);row.appendChild(hangB);
+row.appendChild(smallB);row.appendChild(muteB);row.appendChild(hangB);
 card.appendChild(title);card.appendChild(status);card.appendChild(grid);card.appendChild(localV);card.appendChild(row);
 panel.appendChild(card);document.body.appendChild(panel);
 
@@ -32,6 +33,13 @@ popCard.appendChild(popTitle);popCard.appendChild(popSub);popCard.appendChild(po
 popEl.appendChild(popCard);document.body.appendChild(popEl);
 
 var localStream=null,peers={},ctx=null,pollT=null,popJob=null,muted=false,starting=false,myId="",dismissed={};
+var smallPref=false;try{smallPref=localStorage.getItem("oefen-callsmall")==="1"}catch(e){}
+function setSmall(on){
+smallPref=on;
+panel.classList.toggle("small",on);
+smallB.textContent=on?"Groter":"Kleiner";
+smallB.title=on?"Laat de oproep weer groot zien":"Maak de oproep klein, zodat je verder kunt werken";
+try{localStorage.setItem("oefen-callsmall",on?"1":"0")}catch(e){}}
 
 function failText(e){
 if(e&&e.name==="NotAllowedError")return "Je moet de microfoon en de camera toestaan. Klik op Toestaan in de melding van je browser.";
@@ -51,7 +59,8 @@ function openPanel(kind,name){
 panel.hidden=false;title.textContent=name;status.textContent="Verbinden…";
 Object.keys(peers).forEach(function(k){var p=peers[k];try{p.pc.close()}catch(e){};if(p.video.parentNode)p.video.parentNode.removeChild(p.video)});
 peers={};grid.innerHTML="";grid.className="callgrid";
-localV.style.display=kind==="video"?"":"none";localV.srcObject=null}
+localV.style.display=kind==="video"?"":"none";localV.srcObject=null;
+setSmall(smallPref)}
 function closeAll(){
 Object.keys(peers).forEach(function(k){var p=peers[k];try{p.pc.close()}catch(e){};if(p.video.parentNode)p.video.parentNode.removeChild(p.video)});
 peers={};
@@ -242,6 +251,7 @@ if(window.chatSel)startOne(kind,window.chatSel);
 else if(window.chatG)startGroup(kind,window.chatG);
 else if(window.chatPub)startGroup(kind,{id:"public",name:"Public chat"})}
 
+smallB.onclick=function(){setSmall(!smallPref)};
 btnA.onclick=function(){startCall("audio")};
 btnV.onclick=function(){startCall("video")};
 hangB.onclick=hang;
