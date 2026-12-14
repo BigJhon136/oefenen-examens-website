@@ -110,6 +110,7 @@ function ready(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS greads (gid TEXT NOT NULL, uid TEXT NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (gid,uid))"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS gmsg_idx ON gmessages (gid, created)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS photos (id TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS calls (id TEXT PRIMARY KEY, a TEXT NOT NULL, b TEXT NOT NULL, kind TEXT NOT NULL, offer TEXT, answer TEXT, ice_a TEXT, ice_b TEXT, status TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)"),
     ]).then(async () => {
       for (const sql of ["ALTER TABLE battles ADD COLUMN rnd INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN revealed INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN mode TEXT NOT NULL DEFAULT 'quiz'", "ALTER TABLE banswers ADD COLUMN at INTEGER NOT NULL DEFAULT 0", "ALTER TABLE banswers ADD COLUMN pts INTEGER NOT NULL DEFAULT 0", "ALTER TABLE messages ADD COLUMN photo TEXT", "ALTER TABLE gmessages ADD COLUMN photo TEXT"]) {
         try { await env.DB.prepare(sql).run(); } catch {}
@@ -441,6 +442,74 @@ async function groupSend(env, me, body) {
   await env.DB.prepare("INSERT OR REPLACE INTO greads (gid, uid, last) VALUES (?,?,?)").bind(gid, me.id, Date.now()).run();
   return json({ ok: true });
 }
+const CALL_TTL = 90 * 1000;
+async function callRow(env, me, id) {
+  if (!id) return null;
+  return (await env.DB.prepare("SELECT * FROM calls WHERE id = ? AND (a = ? OR b = ?)").bind(id, me.id, me.id).first()) || null;
+}
+async function callStart(env, me, body) {
+  const to = typeof body.to === "string" ? body.to : "";
+  const kind = body.kind === "video" ? "video" : "audio";
+  const offer = typeof body.offer === "string" ? body.offer.slice(0, 20000) : "";
+  if (!to || !offer) return fail("invalid");
+  if (!(await areFriends(env, me.id, to))) return fail("not_friend", 403);
+  const now = Date.now();
+  await env.DB.prepare("UPDATE calls SET status = 'end', updated = ? WHERE status <> 'end' AND (a = ? OR b = ? OR a = ? OR b = ?)").bind(now, me.id, me.id, to, to).run();
+  const id = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO calls (id, a, b, kind, offer, answer, ice_a, ice_b, status, created, updated) VALUES (?,?,?,?,?,NULL,'[]','[]','ring',?,?)").bind(id, me.id, to, kind, offer, now, now).run();
+  return json({ id, name: me.name });
+}
+async function callAccept(env, me, body) {
+  const row = await callRow(env, me, typeof body.id === "string" ? body.id : "");
+  if (!row || row.b !== me.id) return fail("not_found", 404);
+  if (row.status !== "ring") return json({ ok: true });
+  const answer = typeof body.answer === "string" ? body.answer.slice(0, 20000) : "";
+  if (!answer) return fail("invalid");
+  await env.DB.prepare("UPDATE calls SET answer = ?, status = 'live', updated = ? WHERE id = ?").bind(answer, Date.now(), row.id).run();
+  return json({ ok: true });
+}
+async function callIce(env, me, body) {
+  const row = await callRow(env, me, typeof body.id === "string" ? body.id : "");
+  if (!row) return fail("not_found", 404);
+  const ice = typeof body.ice === "string" ? body.ice.slice(0, 4000) : "";
+  if (!ice) return fail("invalid");
+  const col = row.a === me.id ? "ice_a" : "ice_b";
+  let list = [];
+  try { list = JSON.parse(row[col] || "[]"); } catch { list = []; }
+  if (!Array.isArray(list)) list = [];
+  if (list.length > 80) return json({ ok: true });
+  list.push(ice);
+  await env.DB.prepare("UPDATE calls SET " + col + " = ?, updated = ? WHERE id = ?").bind(JSON.stringify(list), Date.now(), row.id).run();
+  return json({ ok: true });
+}
+async function callHang(env, me, body) {
+  const row = await callRow(env, me, typeof body.id === "string" ? body.id : "");
+  if (!row) return json({ ok: true });
+  await env.DB.prepare("UPDATE calls SET status = 'end', updated = ? WHERE id = ?").bind(Date.now(), row.id).run();
+  return json({ ok: true });
+}
+async function callGet(env, me) {
+  const now = Date.now();
+  const row = await env.DB.prepare("SELECT c.*, u.name AS from_name FROM calls c JOIN users u ON u.id = c.a WHERE (c.a = ? OR c.b = ?) AND c.status <> 'end' AND c.updated > ? ORDER BY c.created DESC LIMIT 1").bind(me.id, me.id, now - CALL_TTL).first();
+  if (!row) return json({ call: null });
+  await env.DB.prepare("UPDATE calls SET updated = ? WHERE id = ?").bind(now, row.id).run();
+  const mine = row.a === me.id;
+  let ice = [];
+  try { ice = JSON.parse((mine ? row.ice_b : row.ice_a) || "[]"); } catch { ice = []; }
+  return json({
+    call: {
+      id: row.id,
+      kind: row.kind,
+      status: row.status,
+      incoming: !mine && row.status === "ring",
+      name: row.from_name,
+      mine,
+      offer: mine ? null : row.offer,
+      answer: mine ? row.answer : null,
+      ice: Array.isArray(ice) ? ice : [],
+    },
+  });
+}
 async function socialState(env, me) {
   const friends = await env.DB.prepare(
     "SELECT u.id, u.name, EXISTS(SELECT 1 FROM sessions s WHERE s.uid = u.id AND s.seen > ?) AS online FROM friends f JOIN users u ON (u.id = f.a OR u.id = f.b) WHERE (f.a = ? OR f.b = ?) AND u.id <> ? ORDER BY u.name COLLATE NOCASE"
@@ -624,8 +693,30 @@ async function api(request, env) {
   const isPub = url.pathname.startsWith("/api/public/");
   const isSocial = url.pathname.startsWith("/api/social/") || url.pathname.startsWith("/api/group/") || isPub;
   const isGroup = url.pathname.startsWith("/api/group/");
+  const isCall = url.pathname.startsWith("/api/call/");
   const isState = url.pathname === "/api/battle/state";
-  if (!isState && !isAuth && !isSocial && !url.pathname.startsWith("/api/battle/")) return null;
+  if (!isState && !isAuth && !isSocial && !isCall && !url.pathname.startsWith("/api/battle/")) return null;
+  if (isCall) {
+    if (request.method === "POST") {
+      const origin = request.headers.get("origin");
+      if (origin && origin !== url.origin) return fail("origin", 403);
+    }
+    await ready(env);
+    const me = await socialUser(env, request);
+    if (!me) return fail("login", 401);
+    if (request.method === "GET") {
+      if (url.pathname === "/api/call/state") return callGet(env, me);
+      return fail("not_found", 404);
+    }
+    if (request.method !== "POST") return fail("method", 405);
+    const cbody = await readBody(request, 60000);
+    if (!cbody) return fail("invalid");
+    if (url.pathname === "/api/call/start") return callStart(env, me, cbody);
+    if (url.pathname === "/api/call/accept") return callAccept(env, me, cbody);
+    if (url.pathname === "/api/call/ice") return callIce(env, me, cbody);
+    if (url.pathname === "/api/call/end") return callHang(env, me, cbody);
+    return fail("not_found", 404);
+  }
   if (isSocial) {
     if (request.method === "POST") {
       const origin = request.headers.get("origin");
@@ -728,7 +819,7 @@ export default {
         },
       });
     }
-    if (url.pathname.startsWith("/api/battle/") || url.pathname.startsWith("/api/auth/") || url.pathname.startsWith("/api/social/") || url.pathname.startsWith("/api/group/") || url.pathname.startsWith("/api/public/")) {
+    if (url.pathname.startsWith("/api/battle/") || url.pathname.startsWith("/api/auth/") || url.pathname.startsWith("/api/social/") || url.pathname.startsWith("/api/group/") || url.pathname.startsWith("/api/public/") || url.pathname.startsWith("/api/call/")) {
       try {
         const response = await api(request, env);
         if (response) return response;

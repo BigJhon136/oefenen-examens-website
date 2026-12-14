@@ -153,6 +153,15 @@ ul{padding-left:20px}
 .chathead{display:flex;align-items:center;gap:8px;margin:0 0 6px;flex-wrap:wrap}
 .chathead b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chathead .btn{padding:4px 10px}
+.callpanel{position:fixed;right:10px;bottom:10px;z-index:60;width:320px;max-width:calc(100vw - 20px);display:flex;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;box-shadow:0 8px 26px rgba(0,0,0,.25)}
+.callpanel[hidden]{display:none}
+.callpanel video{width:100%;max-height:220px;border-radius:10px;background:#000;object-fit:cover}
+.callpanel video.calllocal{max-height:90px;transform:scaleX(-1)}
+.callpanel .chatrow{margin:0}
+.callpanel .chatrow .btn{padding:8px 10px;flex:1}
+.callbanner{position:fixed;left:10px;right:10px;bottom:10px;z-index:61;max-width:340px;margin:0 auto;display:flex;flex-direction:column;gap:8px;background:var(--card);border:1px solid var(--acc);border-radius:14px;padding:10px;box-shadow:0 8px 26px rgba(0,0,0,.25)}
+.callbanner[hidden]{display:none}
+@media(max-width:700px){.callpanel,.callbanner{left:8px;right:8px;bottom:8px;width:auto;max-width:none}}
 </style>
 </head>
 <body>
@@ -219,6 +228,6 @@ ul{padding-left:20px}
 <script src="data/nl.js"></script>
 <script src="data/fr.js"></script>
 <script src="data/subjects.js"></script>
-<script src="data/app.js?v=45"></script>
+<script src="data/app.js?v=46"></script>
 </body>
 </html>
