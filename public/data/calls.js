@@ -295,8 +295,12 @@ function playAll(){Object.keys(peers).forEach(function(k){play(peers[k].video)})
 panel.onclick=playAll;
 tapEl.onclick=function(e){e.stopPropagation();playAll();tapEl.hidden=true};
 
+var idleTick=0;
 setInterval(function(){
 if(chatOff()||!chatToken()||document.hidden||ctx)return;
+idleTick++;
+var cp=document.getElementById("chatp");
+if(cp&&cp.hidden&&idleTick%3!==0)return;
 chatCall("/api/call/state").then(handle).catch(function(){})},3500);
 document.addEventListener("visibilitychange",function(){
 if(document.hidden||!chatToken())return;
