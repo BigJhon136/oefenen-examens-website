@@ -684,7 +684,7 @@ chatP.hidden=false;chatB.setAttribute("aria-expanded","true");callBtns(false);
 chatSel=null;chatG=null;chatList.hidden=true;chatView.hidden=true;chatAddRow.hidden=true;chatNewView.hidden=false;
 gmsg.hidden=true;gname.value="";gmembers.value="";chatPoll();setTimeout(function(){gname.focus()},0)}
 function chatGroupOpen(g){
-callBtns(false);chatSel=null;chatG=g;chatPub=false;chatList.hidden=true;chatNewView.hidden=true;chatView.hidden=false;
+callBtns(true);chatSel=null;chatG=g;chatPub=false;chatList.hidden=true;chatNewView.hidden=true;chatView.hidden=false;
 chatWho.textContent=g.name;chatAddRow.hidden=(g.count||0)>=15;chatMsgs.innerHTML="";chatErr.hidden=true;chatInput.value="";clearPhoto();stopCam();gListBtn.hidden=false;gListBox.hidden=true;gMemberData=[];if(camChoice)camChoice.hidden=true;chatDelBtn.hidden=false;chatDelBtn.setAttribute("aria-label","Chat verwijderen");chatSig="";
 chatLoad();setTimeout(function(){chatInput.focus()},0)}
 function chatCreate(){
@@ -753,139 +753,6 @@ if(img)body.image=img;
 var req=chatPub?chatCall("/api/public/send",{method:"POST",body:body}):chatG?chatCall("/api/group/send",{method:"POST",body:body}):chatCall("/api/social/send",{method:"POST",body:body});
 req.then(function(){chatInput.value="";chatSendB.disabled=false;clearPhoto();chatStick=true;chatLoad()}).catch(function(e){chatSendB.disabled=false;chatErr.textContent=e.code==="bad_image"?"De foto is te groot. Kies een kleinere foto.":(e.code==="not_friend"||e.code==="not_member")?"Je zit niet meer in deze chat.":"Bericht niet verstuurd. Probeer opnieuw.";chatErr.hidden=false})}
 setInterval(function(){if(chatOff()||!chatToken()||document.hidden)return;chatCall("/api/social/state").then(function(j){setDot((j.friends||[]).reduce(function(a,f){return a+(f.unread||0)},0)+(j.requests||[]).length+(j.groups||[]).reduce(function(a,g){return a+(g.unread||0)},0))}).catch(function(){})},20000);
-var callBtnA=el("button","btn ghost","📞"),callBtnV=el("button","btn ghost","📹");
-callBtnA.type="button";callBtnV.type="button";
-callBtnA.title="Bellen";callBtnV.title="Video bellen";
-callBtnA.setAttribute("aria-label","Bellen");callBtnV.setAttribute("aria-label","Video bellen");
-callBtnA.hidden=true;callBtnV.hidden=true;
-chatHeadEl.insertBefore(callBtnA,chatDelBtn);chatHeadEl.insertBefore(callBtnV,chatDelBtn);
-function callBtns(on){callBtnA.hidden=!on;callBtnV.hidden=!on}
-var callPanel=el("div","callpanel");callPanel.hidden=true;
-var callVideo=document.createElement("video");callVideo.autoplay=true;callVideo.playsInline=true;callVideo.setAttribute("playsinline","");
-var callLocal=document.createElement("video");callLocal.className="calllocal";callLocal.autoplay=true;callLocal.muted=true;callLocal.playsInline=true;callLocal.setAttribute("playsinline","");
-var callName=el("b","","");var callState=el("div","hint","Verbinden…");
-var callBtnsRow=el("div","chatrow");var callMute=el("button","btn ghost","🔇 Geluid uit");callMute.type="button";var callHangBtn=el("button","btn","Ophangen");callHangBtn.type="button";callBtnsRow.appendChild(callMute);callBtnsRow.appendChild(callHangBtn);
-callPanel.appendChild(callVideo);callPanel.appendChild(callLocal);callPanel.appendChild(callName);callPanel.appendChild(callState);callPanel.appendChild(callBtnsRow);
-document.body.appendChild(callPanel);
-var callBanner=el("div","callbanner");callBanner.hidden=true;var callBannerText=el("b","","");
-var callBannerRow=el("div","chatrow");var callYes=el("button","btn","Aannemen");callYes.type="button";var callNo=el("button","btn ghost","Weigeren");callNo.type="button";callBannerRow.appendChild(callYes);callBannerRow.appendChild(callNo);
-callBanner.appendChild(callBannerText);callBanner.appendChild(callBannerRow);document.body.appendChild(callBanner);
-var callPc=null,callStream=null,callId=null,callKind="audio",callMode="",callMuted=false,callIceGot=0,callStarting=false,callBannerJob=null,callPollT=null,callTimeT=null;
-function callFailText(e){
-if(e&&e.name==="NotAllowedError")return "Je moet de microfoon toestaan. Klik op Toestaan in de melding van je browser.";
-if(e&&e.name==="NotFoundError")return "Er is geen microfoon gevonden.";
-return "Bellen lukt niet in deze browser."}
-function callCleanup(){
-if(callTimeT){clearTimeout(callTimeT);callTimeT=null}
-if(callPollT){clearInterval(callPollT);callPollT=null}
-if(callPc){try{callPc.close()}catch(e){}callPc=null}
-if(callStream){callStream.getTracks().forEach(function(t){try{t.stop()}catch(e){}});callStream=null}
-callVideo.srcObject=null;callLocal.srcObject=null;
-callPanel.hidden=true;callBanner.hidden=true;
-callBannerJob=null;callId=null;callMode="";callKind="audio";callMuted=false;callIceGot=0;callStarting=false;
-callMute.textContent="🔇 Geluid uit"}
-function callHang(){
-var id=callId;callCleanup();
-if(id)chatCall("/api/call/end",{method:"POST",body:{id:id}}).catch(function(){})}
-function callMedia(kind){
-var md=navigator.mediaDevices;
-if(!md||!md.getUserMedia)return Promise.reject(new Error("no_media"));
-if(kind!=="video")return md.getUserMedia({audio:true});
-return md.getUserMedia({audio:true,video:{facingMode:"user"}}).catch(function(e){
-if(e&&(e.name==="OverconstrainedError"||e.name==="NotFoundError"))return md.getUserMedia({audio:true,video:true});
-throw e})}
-function callNewPc(stream){
-var pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
-callPc=pc;
-pc.onicecandidate=function(e){
-if(e&&e.candidate&&callId)chatCall("/api/call/ice",{method:"POST",body:{id:callId,ice:JSON.stringify(e.candidate)}}).catch(function(){})};
-pc.ontrack=function(e){
-if(e.streams&&e.streams[0]){callVideo.srcObject=e.streams[0];var p=callVideo.play();if(p&&p.catch)p.catch(function(){})}};
-pc.onconnectionstatechange=function(){
-if(!callPc)return;
-var s=pc.connectionState;
-if(s==="connected")callState.textContent="Verbonden";
-else if(s==="failed")callState.textContent="De verbinding is weg."};
-stream.getTracks().forEach(function(t){try{pc.addTrack(t,stream)}catch(e){}});
-return pc}
-function callPollOnce(){
-if(!chatToken())return;
-chatCall("/api/call/state").then(function(j){
-var c=j.call;
-if(!callId){
-if(c&&c.incoming&&c.offer&&!chatOff()){
-callBannerJob={id:c.id,name:c.name,kind:c.kind,offer:c.offer};
-callBannerText.textContent=c.name+(c.kind==="video"?" videobelt":" belt");
-callBanner.hidden=false}
-return}
-if(!c||c.status==="end"){callHang();return}
-if(callMode==="out"&&callPc&&c.answer&&!callPc.remoteDescription){
-try{callPc.setRemoteDescription(JSON.parse(c.answer)).catch(function(){})}catch(e){}}
-if(!callPc||!callPc.remoteDescription)return;
-var list=c.ice||[];
-while(callIceGot<list.length){
-var raw=list[callIceGot];callIceGot++;
-try{callPc.addIceCandidate(JSON.parse(raw)).catch(function(){})}catch(e){}
-}
-}).catch(function(){})}
-function callPollStart(){if(callPollT)return;callPollT=setInterval(callPollOnce,1500);callPollOnce()}
-function callStart(kind){
-if(!chatSel||callId||callStarting)return;
-var who=chatSel;
-callStarting=true;callKind=kind;callMode="out";
-callName.textContent=who.name;callState.textContent="Verbinden…";
-callVideo.style.display=kind==="video"?"":"none";
-callLocal.style.display=kind==="video"?"":"none";
-callPanel.hidden=false;
-callMedia(kind).then(function(s){
-callStream=s;callLocal.srcObject=s;
-var p=callLocal.play();if(p&&p.catch)p.catch(function(){});
-var pc=callNewPc(s);
-return pc.createOffer().then(function(o){return pc.setLocalDescription(o)}).then(function(){
-return chatCall("/api/call/start",{method:"POST",body:{to:who.id,kind:kind,offer:JSON.stringify(pc.localDescription)}})}).then(function(j){
-callStarting=false;callId=j.id;callPollStart();
-callTimeT=setTimeout(function(){if(callMode==="out"&&callId&&callPc&&!callPc.remoteDescription){callState.textContent="Geen antwoord.";callHang()}},60000)})
-}).catch(function(e){
-callStarting=false;callState.textContent=callFailText(e);
-setTimeout(function(){if(!callId)callCleanup()},4000)})}
-function callAnswer(){
-var job=callBannerJob;if(!job||callId)return;
-callBanner.hidden=true;callBannerJob=null;
-callId=job.id;callKind=job.kind;callMode="in";
-callName.textContent=job.name;callState.textContent="Verbinden…";
-callVideo.style.display=job.kind==="video"?"":"none";
-callLocal.style.display=job.kind==="video"?"":"none";
-callPanel.hidden=false;
-callMedia(job.kind).then(function(s){
-callStream=s;callLocal.srcObject=s;
-var p=callLocal.play();if(p&&p.catch)p.catch(function(){});
-var pc=callNewPc(s);
-return pc.setRemoteDescription(JSON.parse(job.offer)).then(function(){return pc.createAnswer()}).then(function(a){return pc.setLocalDescription(a)}).then(function(){
-return chatCall("/api/call/accept",{method:"POST",body:{id:job.id,answer:JSON.stringify(pc.localDescription)}})}).then(function(){callPollStart()})
-}).catch(function(e){callState.textContent=callFailText(e);setTimeout(callHang,4000)})}
-function callDecline(){
-var job=callBannerJob;if(!job)return;
-callBanner.hidden=true;callBannerJob=null;
-chatCall("/api/call/end",{method:"POST",body:{id:job.id}}).catch(function(){})}
-callHangBtn.onclick=callHang;
-callMute.onclick=function(){
-if(!callStream)return;
-callMuted=!callMuted;
-callStream.getAudioTracks().forEach(function(t){t.enabled=!callMuted});
-callMute.textContent=callMuted?"🔊 Geluid aan":"🔇 Geluid uit"};
-callYes.onclick=callAnswer;callNo.onclick=callDecline;
-callBtnA.onclick=function(){callStart("audio")};
-callBtnV.onclick=function(){callStart("video")};
-setInterval(function(){
-if(chatOff()||!chatToken()||document.hidden||callId)return;
-chatCall("/api/call/state").then(function(j){
-var c=j.call;
-if(c&&c.incoming&&c.offer&&!callId){
-callBannerJob={id:c.id,name:c.name,kind:c.kind,offer:c.offer};
-callBannerText.textContent=c.name+(c.kind==="video"?" videobelt":" belt");
-callBanner.hidden=false}
-else if(callBannerJob&&!callId){callBanner.hidden=true;callBannerJob=null}
-}).catch(function(){})},4000);
 chatBootRefresh=chatRefresh;
 }
 var BUILD=(function(){var s=document.querySelector('script[src*="data/app.js"]');var m=s&&s.src.match(/[?&]v=([0-9]+)/);return m?m[1]:"0"})();

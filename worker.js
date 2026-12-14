@@ -110,9 +110,11 @@ function ready(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS greads (gid TEXT NOT NULL, uid TEXT NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (gid,uid))"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS gmsg_idx ON gmessages (gid, created)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS photos (id TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL)"),
-      env.DB.prepare("CREATE TABLE IF NOT EXISTS calls (id TEXT PRIMARY KEY, a TEXT NOT NULL, b TEXT NOT NULL, kind TEXT NOT NULL, offer TEXT, answer TEXT, ice_a TEXT, ice_b TEXT, status TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS calls (id TEXT PRIMARY KEY, a TEXT NOT NULL, b TEXT NOT NULL, kind TEXT NOT NULL, offer TEXT, answer TEXT, ice_a TEXT, ice_b TEXT, status TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, gid TEXT)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS gcalls (gid TEXT PRIMARY KEY, kind TEXT NOT NULL, host TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, status TEXT NOT NULL)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS gcall_members (gid TEXT NOT NULL, uid TEXT NOT NULL, joined INTEGER NOT NULL, PRIMARY KEY (gid,uid))"),
     ]).then(async () => {
-      for (const sql of ["ALTER TABLE battles ADD COLUMN rnd INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN revealed INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN mode TEXT NOT NULL DEFAULT 'quiz'", "ALTER TABLE banswers ADD COLUMN at INTEGER NOT NULL DEFAULT 0", "ALTER TABLE banswers ADD COLUMN pts INTEGER NOT NULL DEFAULT 0", "ALTER TABLE messages ADD COLUMN photo TEXT", "ALTER TABLE gmessages ADD COLUMN photo TEXT"]) {
+      for (const sql of ["ALTER TABLE battles ADD COLUMN rnd INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN revealed INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN mode TEXT NOT NULL DEFAULT 'quiz'", "ALTER TABLE banswers ADD COLUMN at INTEGER NOT NULL DEFAULT 0", "ALTER TABLE banswers ADD COLUMN pts INTEGER NOT NULL DEFAULT 0", "ALTER TABLE messages ADD COLUMN photo TEXT", "ALTER TABLE gmessages ADD COLUMN photo TEXT", "ALTER TABLE calls ADD COLUMN gid TEXT"]) {
         try { await env.DB.prepare(sql).run(); } catch {}
       }
       try {
@@ -443,6 +445,9 @@ async function groupSend(env, me, body) {
   return json({ ok: true });
 }
 const CALL_TTL = 90 * 1000;
+async function groupMember(env, gid, uid) {
+  return !!(await env.DB.prepare("SELECT 1 AS ok FROM gmembers WHERE gid = ? AND uid = ?").bind(gid, uid).first());
+}
 async function callRow(env, me, id) {
   if (!id) return null;
   return (await env.DB.prepare("SELECT * FROM calls WHERE id = ? AND (a = ? OR b = ?)").bind(id, me.id, me.id).first()) || null;
@@ -451,12 +456,19 @@ async function callStart(env, me, body) {
   const to = typeof body.to === "string" ? body.to : "";
   const kind = body.kind === "video" ? "video" : "audio";
   const offer = typeof body.offer === "string" ? body.offer.slice(0, 20000) : "";
+  const gid = typeof body.gid === "string" ? body.gid : "";
   if (!to || !offer) return fail("invalid");
-  if (!(await areFriends(env, me.id, to))) return fail("not_friend", 403);
+  if (gid) {
+    if (!(await groupMember(env, gid, me.id)) || !(await groupMember(env, gid, to))) return fail("not_member", 403);
+  } else if (!(await areFriends(env, me.id, to))) return fail("not_friend", 403);
   const now = Date.now();
-  await env.DB.prepare("UPDATE calls SET status = 'end', updated = ? WHERE status <> 'end' AND (a = ? OR b = ? OR a = ? OR b = ?)").bind(now, me.id, me.id, to, to).run();
+  if (gid) {
+    await env.DB.prepare("UPDATE calls SET status = 'end', updated = ? WHERE gid = ? AND status <> 'end' AND ((a = ? AND b = ?) OR (a = ? AND b = ?))").bind(now, gid, me.id, to, to, me.id).run();
+  } else {
+    await env.DB.prepare("UPDATE calls SET status = 'end', updated = ? WHERE gid IS NULL AND status <> 'end' AND (a = ? OR b = ? OR a = ? OR b = ?)").bind(now, me.id, me.id, to, to).run();
+  }
   const id = crypto.randomUUID();
-  await env.DB.prepare("INSERT INTO calls (id, a, b, kind, offer, answer, ice_a, ice_b, status, created, updated) VALUES (?,?,?,?,?,NULL,'[]','[]','ring',?,?)").bind(id, me.id, to, kind, offer, now, now).run();
+  await env.DB.prepare("INSERT INTO calls (id, a, b, kind, offer, answer, ice_a, ice_b, status, created, updated, gid) VALUES (?,?,?,?,?,NULL,'[]','[]','ring',?,?,?)").bind(id, me.id, to, kind, offer, now, now, gid || null).run();
   return json({ id, name: me.name });
 }
 async function callAccept(env, me, body) {
@@ -490,25 +502,81 @@ async function callHang(env, me, body) {
 }
 async function callGet(env, me) {
   const now = Date.now();
-  const row = await env.DB.prepare("SELECT c.*, u.name AS from_name FROM calls c JOIN users u ON u.id = c.a WHERE (c.a = ? OR c.b = ?) AND c.status <> 'end' AND c.updated > ? ORDER BY c.created DESC LIMIT 1").bind(me.id, me.id, now - CALL_TTL).first();
-  if (!row) return json({ call: null });
-  await env.DB.prepare("UPDATE calls SET updated = ? WHERE id = ?").bind(now, row.id).run();
-  const mine = row.a === me.id;
-  let ice = [];
-  try { ice = JSON.parse((mine ? row.ice_b : row.ice_a) || "[]"); } catch { ice = []; }
-  return json({
-    call: {
+  const rows = await env.DB.prepare("SELECT c.*, u.name AS from_name FROM calls c JOIN users u ON u.id = c.a WHERE (c.a = ? OR c.b = ?) AND c.status <> 'end' AND c.updated > ? ORDER BY c.created").bind(me.id, me.id, now - CALL_TTL).all();
+  const calls = [];
+  for (const row of rows.results || []) {
+    await env.DB.prepare("UPDATE calls SET updated = ? WHERE id = ?").bind(now, row.id).run();
+    const mine = row.a === me.id;
+    let ice = [];
+    try { ice = JSON.parse((mine ? row.ice_b : row.ice_a) || "[]"); } catch { ice = []; }
+    calls.push({
       id: row.id,
+      gid: row.gid || null,
       kind: row.kind,
       status: row.status,
       incoming: !mine && row.status === "ring",
-      name: row.from_name,
       mine,
+      other: mine ? row.b : row.a,
+      name: row.from_name,
       offer: mine ? null : row.offer,
       answer: mine ? row.answer : null,
       ice: Array.isArray(ice) ? ice : [],
-    },
-  });
+    });
+  }
+  const grows = await env.DB.prepare("SELECT c.gid, c.kind, c.host, c.status, g.name AS gname, u.name AS host_name, (SELECT COUNT(*) FROM gcall_members x WHERE x.gid = c.gid) AS n, (SELECT 1 FROM gcall_members x WHERE x.gid = c.gid AND x.uid = ?) AS joined FROM gcalls c JOIN groups g ON g.id = c.gid JOIN users u ON u.id = c.host WHERE c.status <> 'end' AND c.updated > ? AND EXISTS (SELECT 1 FROM gmembers m WHERE m.gid = c.gid AND m.uid = ?)").bind(me.id, now - 60000, me.id).all();
+  const groups = [];
+  for (const g of grows.results || []) {
+    await env.DB.prepare("UPDATE gcalls SET updated = ? WHERE gid = ?").bind(now, g.gid).run();
+    const mem = await env.DB.prepare("SELECT m.uid, u.name FROM gcall_members m JOIN users u ON u.id = m.uid WHERE m.gid = ?").bind(g.gid).all();
+    groups.push({
+      gid: g.gid,
+      kind: g.kind,
+      host: g.host,
+      hostName: g.host_name || "",
+      name: g.gname || "",
+      status: g.status,
+      joined: Number(g.joined) === 1,
+      count: Number(g.n) || 0,
+      members: (mem.results || []).map((m) => ({ id: m.uid, name: m.name })),
+    });
+  }
+  return json({ calls, groups });
+}
+async function groupCallStart(env, me, body) {
+  const gid = typeof body.gid === "string" ? body.gid : "";
+  const kind = body.kind === "video" ? "video" : "audio";
+  if (!gid) return fail("invalid");
+  if (!(await groupMember(env, gid, me.id))) return fail("not_member", 403);
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM gcall_members WHERE gid = ?").bind(gid),
+    env.DB.prepare("DELETE FROM gcalls WHERE gid = ?").bind(gid),
+    env.DB.prepare("UPDATE calls SET status = 'end', updated = ? WHERE gid = ?").bind(now, gid),
+  ]);
+  await env.DB.prepare("INSERT INTO gcalls (gid, kind, host, created, updated, status) VALUES (?,?,?,?,?,'ring')").bind(gid, kind, me.id, now, now).run();
+  await env.DB.prepare("INSERT INTO gcall_members (gid, uid, joined) VALUES (?,?,?)").bind(gid, me.id, now).run();
+  return json({ ok: true, gid });
+}
+async function groupCallJoin(env, me, body) {
+  const gid = typeof body.gid === "string" ? body.gid : "";
+  if (!gid) return fail("invalid");
+  if (!(await groupMember(env, gid, me.id))) return fail("not_member", 403);
+  const call = await env.DB.prepare("SELECT gid FROM gcalls WHERE gid = ? AND status <> 'end'").bind(gid).first();
+  if (!call) return fail("not_found", 404);
+  const now = Date.now();
+  await env.DB.prepare("INSERT OR IGNORE INTO gcall_members (gid, uid, joined) VALUES (?,?,?)").bind(gid, me.id, now).run();
+  await env.DB.prepare("UPDATE gcalls SET status = 'live', updated = ? WHERE gid = ?").bind(now, gid).run();
+  return json({ ok: true });
+}
+async function groupCallLeave(env, me, body) {
+  const gid = typeof body.gid === "string" ? body.gid : "";
+  if (!gid) return fail("invalid");
+  const now = Date.now();
+  await env.DB.prepare("DELETE FROM gcall_members WHERE gid = ? AND uid = ?").bind(gid, me.id).run();
+  await env.DB.prepare("UPDATE calls SET status = 'end', updated = ? WHERE gid = ? AND (a = ? OR b = ?)").bind(now, gid, me.id, me.id).run();
+  const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM gcall_members WHERE gid = ?").bind(gid).first();
+  if (!left || Number(left.n) === 0) await env.DB.prepare("DELETE FROM gcalls WHERE gid = ?").bind(gid).run();
+  return json({ ok: true });
 }
 async function socialState(env, me) {
   const friends = await env.DB.prepare(
@@ -711,6 +779,9 @@ async function api(request, env) {
     if (request.method !== "POST") return fail("method", 405);
     const cbody = await readBody(request, 60000);
     if (!cbody) return fail("invalid");
+    if (url.pathname === "/api/call/group/start") return groupCallStart(env, me, cbody);
+    if (url.pathname === "/api/call/group/join") return groupCallJoin(env, me, cbody);
+    if (url.pathname === "/api/call/group/leave") return groupCallLeave(env, me, cbody);
     if (url.pathname === "/api/call/start") return callStart(env, me, cbody);
     if (url.pathname === "/api/call/accept") return callAccept(env, me, cbody);
     if (url.pathname === "/api/call/ice") return callIce(env, me, cbody);
