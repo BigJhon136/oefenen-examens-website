@@ -570,7 +570,7 @@ function chatOpen(){if(chatOff())return;chatP.hidden=false;chatB.setAttribute("a
 function chatClose(){chatP.hidden=true;chatB.setAttribute("aria-expanded","false");stopCam();chatStop();if(delModal)delModal.hidden=true}
 function chatStop(){if(chatTimer){clearInterval(chatTimer);chatTimer=null}}
 function chatPoll(){chatStop();if(chatOff())return;chatTimer=setInterval(function(){if(chatP.hidden||document.hidden||chatOff())return;if(chatSel||chatPub)chatLoad();else chatRefresh()},4000)}
-function chatToast(t){if(chatOff())return;var e=$("toast");if(!e)return;e.textContent=t;e.hidden=false;if(toastTimer)clearTimeout(toastTimer);toastTimer=setTimeout(function(){e.hidden=true},2000)}
+function chatToast(t){}
 function chatToastHide(){var e=$("toast");if(e)e.hidden=true;if(toastTimer){clearTimeout(toastTimer);toastTimer=null}}
 function setDot(n){
 n=Math.max(0,Number(n)||0);
@@ -578,7 +578,7 @@ if(chatOff())n=0;
 var first=lastUnread===null;
 if(chatDot){chatDot.textContent=String(n);chatDot.hidden=!n}
 if(chatBadge&&chatBadgeCount&&chatBadgeTxt){chatBadgeCount.textContent=String(n);chatBadgeTxt.textContent=n===1?"nieuw bericht":"nieuwe berichten";chatBadge.hidden=!(n&&chatP&&chatP.hidden);chatBadge.setAttribute("aria-label",n===1?"1 nieuw bericht in de chat":n+" nieuwe berichten in de chat")}
-if(!first&&n>lastUnread&&chatP&&chatP.hidden)chatToast(n>1?n+" nieuwe berichten in de chat":"Nieuw bericht in de chat");
+if(!first&&n>lastUnread&&chatP&&chatP.hidden){}
 lastUnread=n}
 function chatFlash(t){chatMsg.textContent=t;chatMsg.hidden=false}
 function chatRefresh(){

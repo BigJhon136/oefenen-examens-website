@@ -86,8 +86,6 @@ ul{padding-left:20px}
 .chatbar{position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:20;display:flex;gap:8px;align-items:center}
 .chatbtn{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:10px 16px;font-weight:600;box-shadow:0 2px 10px rgba(0,0,0,.14)}
 .chatbtn:hover{border-color:var(--acc);color:var(--acc)}
-.toast{position:fixed;left:50%;transform:translateX(-50%);top:14px;z-index:40;background:var(--acc);color:var(--btnink,#fff);padding:10px 16px;border-radius:999px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.2);cursor:pointer}
-.toast[hidden]{display:none}
 .update{position:fixed;left:50%;transform:translateX(-50%);top:14px;z-index:45;display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--acc);border-radius:12px;padding:10px 14px;box-shadow:0 8px 26px rgba(0,0,0,.22);max-width:calc(100vw - 20px)}
 .update[hidden]{display:none}
 .update b{display:block;font-size:.95rem}
@@ -215,7 +213,6 @@ ul{padding-left:20px}
 <button id="chatb" class="chatbtn" type="button" aria-expanded="false" aria-controls="chatp">💬 <span class="chatl">Chat</span><span id="chatdot" class="dot" hidden>0</span></button>
 <button id="chatplus" class="chatbtn" type="button" aria-label="Nieuwe groep" title="Nieuwe groep">＋</button>
 </div>
-<div id="toast" class="toast" hidden></div>
 <aside id="chatp" class="chatp" hidden aria-label="Chat">
 <div class="chatpanelhead"><h2>Chat</h2><span class="row" style="margin:0"><button id="chatnew" type="button" class="btn ghost" aria-label="Nieuwe groep" title="Nieuwe groep">＋</button><button id="chatclose" type="button" class="btn ghost" aria-label="Chat sluiten" title="Chat sluiten">×</button></span></div>
 <div id="chatbody"></div>
@@ -228,6 +225,6 @@ ul{padding-left:20px}
 <script src="data/nl.js"></script>
 <script src="data/fr.js"></script>
 <script src="data/subjects.js"></script>
-<script src="data/app.js?v=46"></script>
+<script src="data/app.js?v=47"></script>
 </body>
 </html>
