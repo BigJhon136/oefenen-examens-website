@@ -583,6 +583,7 @@ if(!chatFriends.length)chatFriendsBox.appendChild(el("div","hint","Nog geen vrie
 chatFriends.forEach(function(f){
 var item=el("div","chatitem");
 var b=el("button","sbr chatfriend");b.type="button";b.appendChild(el("span","sbn",f.name));
+if(f.online)b.appendChild(el("span","online","online"));
 if(f.unread)b.appendChild(el("span","dot",String(f.unread)));
 b.onclick=function(){chatWith(f)};
 var x=el("button","chatx","×");x.type="button";x.setAttribute("aria-label","Chat met "+f.name+" verwijderen");x.title="Chat verwijderen";
@@ -603,6 +604,7 @@ x.onclick=function(e){e.stopPropagation();askGroupDelete(g)};
 item.onmouseenter=function(){item.classList.add("showx")};item.onmouseleave=function(){item.classList.remove("showx")};
 item.appendChild(b);item.appendChild(x);chatGroupsBox.appendChild(item)});
 setDot(chatFriends.reduce(function(a,f){return a+(f.unread||0)},0)+req.length+groups.reduce(function(a,g){return a+(g.unread||0)},0));
+if(chatSel)chatFriends.forEach(function(f){if(f.id===chatSel.id)chatWhoSet(f.name,f.online)});
 }).catch(function(e){if(e.code==="login")chatFlash("Je sessie is verlopen. Log opnieuw in.")})}
 function askDelete(title,text,fn){if(!delModal)return;delTitle.textContent=title;delText.textContent=text;delAction=fn;delModal.hidden=false}
 function closeAfterDelete(){chatSel=null;chatG=null;chatView.hidden=true;chatList.hidden=false;chatRefresh();chatPoll()}
@@ -657,7 +659,8 @@ photoCache[id]=null;
 fetch("/api/social/photo?id="+encodeURIComponent(id),{headers:{Authorization:"Bearer "+chatToken()}}).then(function(r){if(!r.ok)throw new Error("x");return r.blob()}).then(function(b){var u=URL.createObjectURL(b);photoCache[id]=u;im.src=u}).catch(function(){photoCache[id]="fail"});
 return im}
 function openPublic(){chatSel=null;chatG=null;chatPub=true;chatList.hidden=true;chatNewView.hidden=true;chatView.hidden=false;chatAddRow.hidden=true;chatWho.textContent="Public chat";chatMsgs.innerHTML="";chatErr.hidden=true;chatInput.value="";clearPhoto();stopCam();gListBtn.hidden=true;gListBox.hidden=true;gMemberData=[];if(camChoice)camChoice.hidden=true;chatDelBtn.hidden=true;chatSig="";chatLoad();setTimeout(function(){chatInput.focus()},0)}
-function chatWith(f){chatSel=f;chatG=null;chatPub=false;chatList.hidden=true;chatNewView.hidden=true;chatView.hidden=false;chatAddRow.hidden=true;chatWho.textContent=f.name;chatMsgs.innerHTML="";chatErr.hidden=true;chatInput.value="";clearPhoto();stopCam();gListBtn.hidden=true;gListBox.hidden=true;gMemberData=[];if(camChoice)camChoice.hidden=true;chatDelBtn.hidden=false;chatDelBtn.setAttribute("aria-label","Chat verwijderen");chatSig="";chatLoad();setTimeout(function(){chatInput.focus()},0)}
+function chatWhoSet(name,online){chatWho.textContent=name;if(online)chatWho.appendChild(el("span","online","online"))}
+function chatWith(f){chatSel=f;chatG=null;chatPub=false;chatList.hidden=true;chatNewView.hidden=true;chatView.hidden=false;chatAddRow.hidden=true;chatWhoSet(f.name,f.online);chatMsgs.innerHTML="";chatErr.hidden=true;chatInput.value="";clearPhoto();stopCam();gListBtn.hidden=true;gListBox.hidden=true;gMemberData=[];if(camChoice)camChoice.hidden=true;chatDelBtn.hidden=false;chatDelBtn.setAttribute("aria-label","Chat verwijderen");chatSig="";chatLoad();setTimeout(function(){chatInput.focus()},0)}
 function chatNewGroup(){
 if(!chatP.hidden&&!chatNewView.hidden){chatClose();return}
 chatP.hidden=false;chatB.setAttribute("aria-expanded","true");

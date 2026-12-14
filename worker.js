@@ -78,6 +78,8 @@ async function userOf(env, token) {
     await env.DB.prepare("DELETE FROM sessions WHERE token = ?").bind(token).run();
     return null;
   }
+  const now = Date.now();
+  try { await env.DB.prepare("UPDATE sessions SET seen = ? WHERE token = ? AND seen < ?").bind(now, token, now - 30000).run(); } catch {}
   return { id: row.id, name: row.name };
 }
 function newCode() {
@@ -441,11 +443,11 @@ async function groupSend(env, me, body) {
 }
 async function socialState(env, me) {
   const friends = await env.DB.prepare(
-    "SELECT u.id, u.name FROM friends f JOIN users u ON (u.id = f.a OR u.id = f.b) WHERE (f.a = ? OR f.b = ?) AND u.id <> ? ORDER BY u.name COLLATE NOCASE"
-  ).bind(me.id, me.id, me.id).all();
+    "SELECT u.id, u.name, EXISTS(SELECT 1 FROM sessions s WHERE s.uid = u.id AND s.seen > ?) AS online FROM friends f JOIN users u ON (u.id = f.a OR u.id = f.b) WHERE (f.a = ? OR f.b = ?) AND u.id <> ? ORDER BY u.name COLLATE NOCASE"
+  ).bind(Date.now() - 90000, me.id, me.id, me.id).all();
   const unread = await env.DB.prepare("SELECT from_uid AS who, COUNT(*) AS n FROM messages WHERE seen = 0 AND from_uid <> ? GROUP BY from_uid").bind(me.id).all();
   const counts = new Map((unread.results || []).map((r) => [r.who, Number(r.n) || 0]));
-  const list = (friends.results || []).map((f) => ({ id: f.id, name: f.name, unread: counts.get(f.id) || 0 }));
+  const list = (friends.results || []).map((f) => ({ id: f.id, name: f.name, unread: counts.get(f.id) || 0, online: Number(f.online) === 1 }));
   const requests = await env.DB.prepare(
     "SELECT u.id, u.name FROM friendreq r JOIN users u ON u.id = r.from_uid WHERE r.to_uid = ? ORDER BY r.created"
   ).bind(me.id).all();
