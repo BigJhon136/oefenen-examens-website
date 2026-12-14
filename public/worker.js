@@ -99,9 +99,15 @@ async function retry(fn, times) {
   }
   throw last;
 }
+const SCHEMA_VERSION = "13";
 function ready(env) {
   if (!schema) {
-    schema = retry(() => env.DB.batch([
+    schema = (async () => {
+      try {
+        const done = await env.DB.prepare("SELECT v FROM meta WHERE k = 'schema'").first();
+        if (done && done.v === SCHEMA_VERSION) return true;
+      } catch {}
+      await retry(() => env.DB.batch([
       env.DB.prepare("CREATE TABLE IF NOT EXISTS battles (code TEXT PRIMARY KEY, subject TEXT NOT NULL, qids TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL, rnd INTEGER NOT NULL DEFAULT 0, revealed INTEGER NOT NULL DEFAULT 0, mode TEXT NOT NULL DEFAULT 'quiz', rstart INTEGER NOT NULL DEFAULT 0)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS bplayers (code TEXT NOT NULL, pid TEXT NOT NULL, name TEXT NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY (code,pid))"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS banswers (code TEXT NOT NULL, pid TEXT NOT NULL, qi INTEGER NOT NULL, ok INTEGER NOT NULL, at INTEGER NOT NULL DEFAULT 0, pts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (code,pid,qi))"),
@@ -121,7 +127,7 @@ function ready(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS calls (id TEXT PRIMARY KEY, a TEXT NOT NULL, b TEXT NOT NULL, kind TEXT NOT NULL, offer TEXT, answer TEXT, ice_a TEXT, ice_b TEXT, status TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, gid TEXT)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS gcalls (gid TEXT PRIMARY KEY, kind TEXT NOT NULL, host TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, status TEXT NOT NULL)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS gcall_members (gid TEXT NOT NULL, uid TEXT NOT NULL, joined INTEGER NOT NULL, PRIMARY KEY (gid,uid))"),
-    ]), 3).then(async () => {
+    ]), 3);
       for (const sql of ["ALTER TABLE battles ADD COLUMN rnd INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN revealed INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN mode TEXT NOT NULL DEFAULT 'quiz'", "ALTER TABLE banswers ADD COLUMN at INTEGER NOT NULL DEFAULT 0", "ALTER TABLE banswers ADD COLUMN pts INTEGER NOT NULL DEFAULT 0", "ALTER TABLE messages ADD COLUMN photo TEXT", "ALTER TABLE gmessages ADD COLUMN photo TEXT", "ALTER TABLE calls ADD COLUMN gid TEXT", "ALTER TABLE battles ADD COLUMN rstart INTEGER NOT NULL DEFAULT 0"]) {
         try { await env.DB.prepare(sql).run(); } catch {}
       }
@@ -137,8 +143,9 @@ function ready(env) {
           await env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('uname2','1')").run();
         }
       } catch {}
+      try { await env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('schema', ?)").bind(SCHEMA_VERSION).run(); } catch {}
       return true;
-    });
+    })();
     schema.catch(() => { schema = null; });
   }
   return schema;
@@ -520,10 +527,13 @@ async function callHang(env, me, body) {
 }
 async function callGet(env, me) {
   const now = Date.now();
-  const rows = await env.DB.prepare("SELECT c.*, u.name AS from_name FROM calls c JOIN users u ON u.id = c.a WHERE (c.a = ? OR c.b = ?) AND c.status <> 'end' AND c.updated > ? ORDER BY c.created").bind(me.id, me.id, now - CALL_TTL).all();
+  const [rows, grows] = await Promise.all([
+    env.DB.prepare("SELECT c.*, u.name AS from_name FROM calls c JOIN users u ON u.id = c.a WHERE (c.a = ? OR c.b = ?) AND c.status <> 'end' AND c.updated > ? ORDER BY c.created").bind(me.id, me.id, now - CALL_TTL).all(),
+    env.DB.prepare("SELECT c.gid, c.kind, c.host, c.status, c.updated, COALESCE(g.name, 'Public chat') AS gname, u.name AS host_name, (SELECT COUNT(*) FROM gcall_members x WHERE x.gid = c.gid) AS n, (SELECT 1 FROM gcall_members x WHERE x.gid = c.gid AND x.uid = ?) AS joined FROM gcalls c LEFT JOIN groups g ON g.id = c.gid JOIN users u ON u.id = c.host WHERE c.status <> 'end' AND c.updated > ? AND (c.gid = 'public' OR EXISTS (SELECT 1 FROM gmembers m WHERE m.gid = c.gid AND m.uid = ?))").bind(me.id, now - CALL_TTL, me.id).all(),
+  ]);
   const calls = [];
   for (const row of rows.results || []) {
-    await env.DB.prepare("UPDATE calls SET updated = ? WHERE id = ?").bind(now, row.id).run();
+    if (now - Number(row.updated) > 4000) await env.DB.prepare("UPDATE calls SET updated = ? WHERE id = ?").bind(now, row.id).run();
     const mine = row.a === me.id;
     let ice = [];
     try { ice = JSON.parse((mine ? row.ice_b : row.ice_a) || "[]"); } catch { ice = []; }
@@ -541,11 +551,16 @@ async function callGet(env, me) {
       ice: Array.isArray(ice) ? ice : [],
     });
   }
-  const grows = await env.DB.prepare("SELECT c.gid, c.kind, c.host, c.status, COALESCE(g.name, 'Public chat') AS gname, u.name AS host_name, (SELECT COUNT(*) FROM gcall_members x WHERE x.gid = c.gid) AS n, (SELECT 1 FROM gcall_members x WHERE x.gid = c.gid AND x.uid = ?) AS joined FROM gcalls c LEFT JOIN groups g ON g.id = c.gid JOIN users u ON u.id = c.host WHERE c.status <> 'end' AND c.updated > ? AND (c.gid = 'public' OR EXISTS (SELECT 1 FROM gmembers m WHERE m.gid = c.gid AND m.uid = ?))").bind(me.id, now - 60000, me.id).all();
   const groups = [];
+  const gids = (grows.results || []).map((g) => g.gid);
+  let memRows = [];
+  if (gids.length) {
+    const mem = await env.DB.prepare("SELECT m.gid, m.uid, u.name FROM gcall_members m JOIN users u ON u.id = m.uid WHERE m.gid IN (" + gids.map(() => "?").join(",") + ")").bind(...gids).all();
+    memRows = mem.results || [];
+  }
   for (const g of grows.results || []) {
-    await env.DB.prepare("UPDATE gcalls SET updated = ? WHERE gid = ?").bind(now, g.gid).run();
-    const mem = await env.DB.prepare("SELECT m.uid, u.name FROM gcall_members m JOIN users u ON u.id = m.uid WHERE m.gid = ?").bind(g.gid).all();
+    if (now - Number(g.updated) > 4000) await env.DB.prepare("UPDATE gcalls SET updated = ? WHERE gid = ?").bind(now, g.gid).run();
+    const mem = { results: memRows.filter((m) => m.gid === g.gid) };
     groups.push({
       gid: g.gid,
       kind: g.kind,

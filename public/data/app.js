@@ -40,6 +40,7 @@ if(p.length<6){show("Kies een wachtwoord van minstens 6 tekens.");pw.focus();ret
 if(b.disabled)return;b.disabled=true;b.textContent="Even wachten…";
 fetch("/api/auth/"+(tab==="up"?"register":"login"),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:n,pass:p})}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(!r.ok)throw new Error(j&&j.error||"error");return j})}).then(function(j){
 try{localStorage.setItem("oefen-token",j.token);localStorage.setItem("oefen-naam",j.user.name)}catch(e){}
+try{window.chatMeId=j.user.id}catch(e){}
 user=j.user.name;menu()}).catch(function(e){
 b.disabled=false;b.textContent=tab==="up"?"Maak mijn account":"Inloggen";
 var k=e&&e.message;
@@ -61,7 +62,7 @@ function boot(){
 var t="";try{t=localStorage.getItem("oefen-token")||""}catch(e){}
 if(!t){authScreen("in");return}
 clear();cur=null;setTop("Oefenen","Even inladen…");
-fetch("/api/auth/me?token="+encodeURIComponent(t),{cache:"no-store"}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(r.status===401)throw new Error("login");if(!r.ok)throw new Error("server");return j})}).then(function(j){user=j.user.name;menu()}).catch(function(e){if(e&&e.message==="login"){try{localStorage.removeItem("oefen-token")}catch(x){};authScreen("in")}else{try{user=localStorage.getItem("oefen-naam")||""}catch(x){};menu()}})}
+fetch("/api/auth/me?token="+encodeURIComponent(t),{cache:"no-store"}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(r.status===401)throw new Error("login");if(!r.ok)throw new Error("server");return j})}).then(function(j){try{window.chatMeId=j.user.id}catch(e){}user=j.user.name;menu()}).catch(function(e){if(e&&e.message==="login"){try{localStorage.removeItem("oefen-token")}catch(x){};authScreen("in")}else{try{user=localStorage.getItem("oefen-naam")||""}catch(x){};menu()}})}
 function menu(){
 clear();cur=null;setTop("Hallo "+user,"Kies een vak om te oefenen.");
 var inv=new URLSearchParams(location.search).get("battle");

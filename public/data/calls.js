@@ -59,7 +59,7 @@ if(!v.srcObject)return;
 v.dataset.needtap="1";
 if(ctx)status.textContent="Druk op het scherm om het beeld te starten."})}
 function layout(){grid.className="callgrid"+(Object.keys(peers).length>1?" multi":"")}
-function myIdLoad(cb){if(myId){cb(myId);return}chatCall("/api/social/state").then(function(j){myId=(j.me&&j.me.id)||"";cb(myId)}).catch(function(){cb("")})}
+function myIdLoad(cb){if(myId){cb(myId);return}if(window.chatMeId){myId=window.chatMeId;cb(myId);return}chatCall("/api/social/state").then(function(j){myId=(j.me&&j.me.id)||"";cb(myId)}).catch(function(){cb("")})}
 
 function openPanel(kind,name){
 panel.hidden=false;title.textContent=name;status.textContent="Verbinden…";
@@ -68,6 +68,7 @@ peers={};grid.innerHTML="";grid.className="callgrid";
 localV.style.display=kind==="video"?"":"none";localV.srcObject=null;
 setSmall(smallPref)}
 function closeAll(){
+stopPre();
 Object.keys(peers).forEach(function(k){var p=peers[k];try{p.pc.close()}catch(e){};if(p.video.parentNode)p.video.parentNode.removeChild(p.video)});
 peers={};
 if(localStream){localStream.getTracks().forEach(function(t){try{t.stop()}catch(e){}});localStream=null}
@@ -94,11 +95,21 @@ return md.getUserMedia({audio:true,video:{width:{ideal:1280},height:{ideal:720}}
 if(e&&(e.name==="OverconstrainedError"||e.name==="NotFoundError"))return md.getUserMedia({audio:true,video:true});
 throw e})}
 
+var preStream=null,preKind="",preTried=0;
+function prewarm(kind){
+if(preStream||!kind||ctx||starting)return;
+if(Date.now()-preTried<60000)return;
+preTried=Date.now();
+takeMedia(kind).then(function(s){if(ctx||starting){s.getTracks().forEach(function(t){try{t.stop()}catch(e){}});return}preStream=s;preKind=kind}).catch(function(){})}
+function takeMedia(kind){
+if(preStream&&preKind===kind){var s=preStream;preStream=null;return Promise.resolve(s)}
+if(preStream){preStream.getTracks().forEach(function(t){try{t.stop()}catch(e){}});preStream=null}
+return getMedia(kind)}
 var ICE={"iceServers":[
 {urls:"stun:stun.l.google.com:19302"},
 {urls:"stun:stun1.l.google.com:19302"},
 {urls:"stun:stun.cloudflare.com:3478"}
-]};
+],"iceCandidatePoolSize":4};
 function sendIce(rowId,c){chatCall("/api/call/ice",{method:"POST",body:{id:rowId,ice:JSON.stringify(c)}}).catch(function(){})}
 function flushIce(p){
 if(!p.rowId)return;
@@ -149,7 +160,7 @@ starting=true;
 myIdLoad(function(){
 ctx={mode:"one",kind:kind,title:who.name,other:who.id,gid:"",started:Date.now()};
 openPanel(kind,who.name);
-getMedia(kind).then(function(s){
+takeMedia(kind).then(function(s){
 localStream=s;localV.srcObject=s;play(localV);
 offerTo(who.id,who.name,"");pollStart();starting=false}).catch(function(e){
 starting=false;status.textContent=failText(e);setTimeout(function(){if(!Object.keys(peers).length)closeAll()},4500)})})}
@@ -160,7 +171,7 @@ starting=true;
 myIdLoad(function(){
 ctx={mode:"group",kind:kind,title:g.name||"Groep",gid:g.id,started:Date.now()};
 openPanel(kind,g.name||"Groep");
-getMedia(kind).then(function(s){
+takeMedia(kind).then(function(s){
 localStream=s;localV.srcObject=s;play(localV);
 return chatCall("/api/call/group/start",{method:"POST",body:{gid:g.id,kind:kind}})}).then(function(){
 starting=false;pollStart()}).catch(function(e){
@@ -172,7 +183,7 @@ popEl.hidden=true;popJob=null;starting=true;
 myIdLoad(function(){
 ctx={mode:"one",kind:job.kind,title:job.name,other:job.other,gid:"",started:Date.now()};
 openPanel(job.kind,job.name);
-getMedia(job.kind).then(function(s){
+takeMedia(job.kind).then(function(s){
 localStream=s;localV.srcObject=s;play(localV);
 var p=peerFor(job.other,job.name);p.rowId=job.id;
 return p.pc.setRemoteDescription(JSON.parse(job.offer)).then(function(){return p.pc.createAnswer()}).then(function(a){return p.pc.setLocalDescription(a)}).then(function(){
@@ -186,26 +197,29 @@ popEl.hidden=true;popJob=null;starting=true;
 myIdLoad(function(){
 ctx={mode:"group",kind:job.kind,title:job.name,gid:job.gid,started:Date.now()};
 openPanel(job.kind,job.name);
-getMedia(job.kind).then(function(s){
+takeMedia(job.kind).then(function(s){
 localStream=s;localV.srcObject=s;play(localV);
 return chatCall("/api/call/group/join",{method:"POST",body:{gid:job.gid}})}).then(function(){
 starting=false;pollStart()}).catch(function(e){
 starting=false;status.textContent=failText(e);setTimeout(hang,4500)})})}
 
+function stopPre(){if(preStream){preStream.getTracks().forEach(function(t){try{t.stop()}catch(e){}});preStream=null}}
 function decline(){
-var job=popJob;popEl.hidden=true;popJob=null;
+var job=popJob;popEl.hidden=true;popJob=null;stopPre();
 if(!job)return;
 if(job.type==="one")chatCall("/api/call/end",{method:"POST",body:{id:job.id}}).catch(function(){});
 else {dismissed[job.gid]=Date.now();chatCall("/api/call/group/leave",{method:"POST",body:{gid:job.gid}}).catch(function(){})}}
 
 function showPopOne(c){
 if(dismissed[c.id])return;
+prewarm(c.kind);
 popJob={type:"one",id:c.id,kind:c.kind,name:c.name,other:c.other,offer:c.offer};
 popTitle.textContent=c.name+" belt";
 popSub.textContent=c.kind==="video"?"Videobellen":"Bellen";
 popEl.hidden=false}
 function showPopGroup(g){
 if(dismissed[g.gid])return;
+prewarm(g.kind);
 popJob={type:"group",gid:g.gid,kind:g.kind,name:g.name||"de groep",host:g.host,hostName:g.hostName};
 if(g.gid==="public"){
 popTitle.textContent=(g.hostName||"Iemand")+" belt in de publieke chat";
@@ -250,8 +264,13 @@ if(!g||!g.joined){status.textContent="De oproep is gestopt.";setTimeout(hang,800
 if(!m||!m.id||m.id===myId||peers[m.id])return;
 if(String(myId)<String(m.id))offerTo(m.id,m.name,ctx.gid)})}}
 
-function pollStart(){if(!ctx){return}if(pollT){clearInterval(pollT)}pollT=setInterval(pollOnce,1500);pollOnce()}
-function pollOnce(){if(!chatToken())return;chatCall("/api/call/state").then(handle).catch(function(){})}
+var pollBusy=false;
+function pollStart(){if(!ctx){return}if(pollT){clearInterval(pollT)}pollT=setInterval(pollOnce,700);pollOnce()}
+function pollOnce(){
+if(pollBusy||!chatToken())return;
+pollBusy=true;
+function done(){pollBusy=false}
+chatCall("/api/call/state").then(handle).then(done,done)}
 
 function startCall(kind){
 if(ctx||starting)return;
@@ -278,7 +297,10 @@ tapEl.onclick=function(e){e.stopPropagation();playAll();tapEl.hidden=true};
 
 setInterval(function(){
 if(chatOff()||!chatToken()||document.hidden||ctx)return;
-chatCall("/api/call/state").then(handle).catch(function(){})},4000);
+chatCall("/api/call/state").then(handle).catch(function(){})},3500);
+document.addEventListener("visibilitychange",function(){
+if(document.hidden||!chatToken())return;
+if(ctx)pollOnce();else chatCall("/api/call/state").then(handle).catch(function(){})});
 setInterval(function(){
 if(!ctx)return;
 var waiting=false,connected=0,needTap=false;
