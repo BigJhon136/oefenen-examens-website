@@ -158,16 +158,19 @@ ul{padding-left:20px}
 .callpanel{position:fixed;inset:0;z-index:60;background:rgba(12,16,14,.72);display:flex;align-items:center;justify-content:center;padding:12px}
 .callpanel[hidden]{display:none}
 .callcard{position:relative;width:min(620px,96vw);max-height:94vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px;box-shadow:0 14px 40px rgba(0,0,0,.35)}
-.callcard .calltitle{text-align:center;font-size:1.05rem}
+.callcard .callhead{display:flex;align-items:center;gap:8px}
+.callcard .callhead .calltitle{flex:1;text-align:center;font-size:1.05rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.callx{flex:none;border:0;border-radius:10px;padding:7px 10px;background:#d8433f;color:#fff;font-weight:700;font-size:.85rem;cursor:pointer}
+.callx:active{transform:scale(.97)}
 .callcard .callstatus{text-align:center}
 .callstage{position:relative}
 .calltap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:12px;border-radius:12px;background:rgba(0,0,0,.62);color:#fff;font-weight:700;cursor:pointer;z-index:2}
 .calltap[hidden]{display:none}
 .callgrid{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
-.callgrid .callv{width:100%;min-height:150px;max-height:60vh;border-radius:12px;background:#000;object-fit:cover}
+.callgrid .callv{width:100%;min-height:130px;max-height:52vh;border-radius:12px;background:#000;object-fit:cover}
 .callgrid.multi .callv{width:calc(50% - 4px);max-height:32vh}
-.calllocal{position:absolute;right:16px;bottom:76px;width:96px;max-height:132px;border-radius:10px;border:2px solid var(--card);background:#000;object-fit:cover;transform:scaleX(-1)}
-.callcard .callrow{justify-content:center;margin:0}
+.calllocal{position:absolute;right:8px;top:8px;width:84px;max-height:112px;border-radius:10px;border:2px solid var(--card);background:#000;object-fit:cover;transform:scaleX(-1);z-index:3;pointer-events:none}
+.callcard .callrow{justify-content:center;margin:0;position:sticky;bottom:0;z-index:4;background:var(--card);padding:8px 0 2px}
 .callpopwrap{position:fixed;inset:0;z-index:61;background:rgba(12,16,14,.6);display:flex;align-items:center;justify-content:center;padding:16px}
 .callpopwrap[hidden]{display:none}
 .callpop{width:min(340px,92vw);background:var(--card);border:1px solid var(--acc);border-radius:16px;padding:18px;text-align:center;display:flex;flex-direction:column;gap:10px;box-shadow:0 14px 40px rgba(0,0,0,.35)}
@@ -177,10 +180,11 @@ ul{padding-left:20px}
 .callpanel.small .callcard .calltitle{font-size:.9rem}
 .callpanel.small .callcard .callstatus{font-size:.78rem}
 .callpanel.small .callgrid .callv{min-height:80px;max-height:130px}
-.callpanel.small .calllocal{width:60px;max-height:76px;right:14px;bottom:62px}
+.callpanel.small .calllocal{width:54px;max-height:70px;right:6px;top:6px}
 .callpanel.small .callcard .callrow{flex-wrap:wrap}
 .callpanel.small .callcard .callrow .btn{padding:6px 8px;font-size:.8rem}
-@media(max-width:520px){.calllocal{width:78px;bottom:70px}.callgrid.multi .callv{width:100%;max-height:26vh}.callpanel.small{right:6px;bottom:6px}.callpanel.small .callcard{width:min(232px,calc(100vw - 12px))}}
+@media(max-height:700px){.callgrid .callv{max-height:40vh;min-height:100px}.calllocal{width:64px;max-height:88px}}
+@media(max-width:520px){.calllocal{width:64px}.callgrid.multi .callv{width:100%;max-height:26vh}.callpanel.small{right:6px;bottom:6px}.callpanel.small .callcard{width:min(232px,calc(100vw - 12px))}}
 </style>
 </head>
 <body>
@@ -246,7 +250,7 @@ ul{padding-left:20px}
 <script src="data/nl.js"></script>
 <script src="data/fr.js"></script>
 <script src="data/subjects.js"></script>
-<script src="data/app.js?v=54"></script>
-<script src="data/calls.js?v=54"></script>
+<script src="data/app.js?v=57"></script>
+<script src="data/calls.js?v=57"></script>
 </body>
 </html>

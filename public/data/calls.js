@@ -10,7 +10,10 @@ window.callBtns=function(on){btnA.hidden=!on;btnV.hidden=!on};
 
 var panel=el("div","callpanel");panel.hidden=true;
 var card=el("div","callcard");
+var head2=el("div","callhead");
 var title=el("b","calltitle","");
+var closeB=el("button","callx","\u2715 Ophangen");closeB.type="button";closeB.title="Ophangen";closeB.setAttribute("aria-label","Ophangen");
+head2.appendChild(title);head2.appendChild(closeB);
 var status=el("div","hint callstatus","Verbinden…");
 var grid=el("div","callgrid");
 var localV=document.createElement("video");localV.className="calllocal";localV.autoplay=true;localV.muted=true;localV.playsInline=true;localV.setAttribute("playsinline","");
@@ -21,8 +24,8 @@ var smallB=el("button","btn ghost","Kleiner");smallB.type="button";
 var muteB=el("button","btn ghost","🔇 Geluid uit");muteB.type="button";
 var hangB=el("button","btn","Ophangen");hangB.type="button";
 row.appendChild(smallB);row.appendChild(muteB);row.appendChild(hangB);
-stage.appendChild(grid);stage.appendChild(tapEl);
-card.appendChild(title);card.appendChild(status);card.appendChild(stage);card.appendChild(localV);card.appendChild(row);
+stage.appendChild(grid);stage.appendChild(tapEl);stage.appendChild(localV);
+card.appendChild(head2);card.appendChild(status);card.appendChild(stage);card.appendChild(row);
 panel.appendChild(card);document.body.appendChild(panel);
 
 var popEl=el("div","callpopwrap");popEl.hidden=true;
@@ -72,12 +75,15 @@ localV.srcObject=null;
 if(pollT){clearInterval(pollT);pollT=null}
 panel.hidden=true;popEl.hidden=true;popJob=null;ctx=null;starting=false;muted=false;
 muteB.textContent="🔇 Geluid uit";status.textContent="Verbinden…";grid.innerHTML="";grid.className="callgrid"}
+function endRow(id){
+chatCall("/api/call/end",{method:"POST",body:{id:id}}).catch(function(){
+setTimeout(function(){chatCall("/api/call/end",{method:"POST",body:{id:id}}).catch(function(){})},1200)})}
 function hang(){
 var ids=[],g=ctx&&ctx.mode==="group"?ctx.gid:"";
 Object.keys(peers).forEach(function(k){if(peers[k].rowId)ids.push(peers[k].rowId)});
 closeAll();
-ids.forEach(function(id){chatCall("/api/call/end",{method:"POST",body:{id:id}}).catch(function(){})});
-if(g)chatCall("/api/call/group/leave",{method:"POST",body:{gid:g}}).catch(function(){})}
+ids.forEach(function(id){dismissed[id]=Date.now();endRow(id)});
+if(g){dismissed[g]=Date.now();chatCall("/api/call/group/leave",{method:"POST",body:{gid:g}}).catch(function(){})}}
 window.callHang=hang;
 
 function getMedia(kind){
@@ -193,6 +199,7 @@ if(job.type==="one")chatCall("/api/call/end",{method:"POST",body:{id:job.id}}).c
 else {dismissed[job.gid]=Date.now();chatCall("/api/call/group/leave",{method:"POST",body:{gid:job.gid}}).catch(function(){})}}
 
 function showPopOne(c){
+if(dismissed[c.id])return;
 popJob={type:"one",id:c.id,kind:c.kind,name:c.name,other:c.other,offer:c.offer};
 popTitle.textContent=c.name+" belt";
 popSub.textContent=c.kind==="video"?"Videobellen":"Bellen";
@@ -217,7 +224,7 @@ for(i=0;i<groups.length;i++){g=groups[i];if(!g.joined&&g.status==="ring"&&g.host
 if(one&&!chatOff())showPopOne(one);
 else if(ginc&&!chatOff())showPopGroup(ginc);
 else {popEl.hidden=true;popJob=null}
-for(var d in dismissed){var live=false;for(i=0;i<groups.length;i++)if(groups[i].gid===d)live=true;if(!live)delete dismissed[d]}
+for(var d in dismissed){var live=false;for(i=0;i<groups.length;i++)if(groups[i].gid===d)live=true;for(i=0;i<calls.length;i++)if(calls[i].id===d)live=true;if(!live)delete dismissed[d]}
 return}
 calls.forEach(function(r){
 var p;
@@ -256,6 +263,8 @@ smallB.onclick=function(){setSmall(!smallPref)};
 btnA.onclick=function(){startCall("audio")};
 btnV.onclick=function(){startCall("video")};
 hangB.onclick=hang;
+closeB.onclick=function(){hang()};
+document.addEventListener("keydown",function(e){if((e.key==="Escape"||e.key==="Esc")&&!panel.hidden){e.preventDefault();hang()}});
 yesB.onclick=function(){if(popJob&&popJob.type==="group")acceptGroup();else acceptOne()};
 noB.onclick=decline;
 muteB.onclick=function(){
@@ -277,6 +286,7 @@ for(var k in peers){var p=peers[k];
 if(p.pc.connectionState==="connected")connected++;
 if(!p.video.srcObject)waiting=true;
 if(p.video.dataset.needtap==="1")needTap=true}
+if(localV.dataset.needtap==="1")needTap=true;
 tapEl.hidden=!needTap;
 if(needTap){status.textContent="Klik op het scherm om het beeld te starten.";return}
 var age=Date.now()-(ctx.started||Date.now());
