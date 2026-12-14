@@ -555,7 +555,7 @@ function chatOpen(){chatP.hidden=false;chatB.setAttribute("aria-expanded","true"
 function chatClose(){chatP.hidden=true;chatB.setAttribute("aria-expanded","false");stopCam();chatStop();if(delModal)delModal.hidden=true}
 function chatStop(){if(chatTimer){clearInterval(chatTimer);chatTimer=null}}
 function chatPoll(){chatStop();chatTimer=setInterval(function(){if(chatP.hidden||document.hidden)return;if(chatSel||chatPub)chatLoad();else chatRefresh()},4000)}
-function chatToast(t){var e=$("toast");if(!e)return;e.textContent=t;e.hidden=false;if(toastTimer)clearTimeout(toastTimer);toastTimer=setTimeout(function(){e.hidden=true},4000)}
+function chatToast(t){var e=$("toast");if(!e)return;e.textContent=t;e.hidden=false;if(toastTimer)clearTimeout(toastTimer);toastTimer=setTimeout(function(){e.hidden=true},2000)}
 function chatToastHide(){var e=$("toast");if(e)e.hidden=true;if(toastTimer){clearTimeout(toastTimer);toastTimer=null}}
 function setDot(n){
 n=Math.max(0,Number(n)||0);
