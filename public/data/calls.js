@@ -37,7 +37,13 @@ function failText(e){
 if(e&&e.name==="NotAllowedError")return "Je moet de microfoon en de camera toestaan. Klik op Toestaan in de melding van je browser.";
 if(e&&e.name==="NotFoundError")return "Er is geen microfoon of camera gevonden.";
 return "Bellen lukt niet in deze browser."}
-function play(v){var q=v.play();if(q&&q.catch)q.catch(function(){})}
+function play(v){
+var q=v.play();
+if(!q||!q.then)return;
+q.then(function(){try{delete v.dataset.needtap}catch(e){}}).catch(function(){
+if(!v.srcObject)return;
+v.dataset.needtap="1";
+if(ctx)status.textContent="Druk op het scherm om het beeld te starten."})}
 function layout(){grid.className="callgrid"+(Object.keys(peers).length>1?" multi":"")}
 function myIdLoad(cb){if(myId){cb(myId);return}chatCall("/api/social/state").then(function(j){myId=(j.me&&j.me.id)||"";cb(myId)}).catch(function(){cb("")})}
 
@@ -70,20 +76,33 @@ return md.getUserMedia({audio:true,video:{width:{ideal:1280},height:{ideal:720}}
 if(e&&(e.name==="OverconstrainedError"||e.name==="NotFoundError"))return md.getUserMedia({audio:true,video:true});
 throw e})}
 
+var ICE={"iceServers":[
+{urls:"stun:stun.l.google.com:19302"},
+{urls:"stun:stun1.l.google.com:19302"},
+{urls:"turn:openrelay.metered.ca:80",username:"openrelayproject",credential:"openrelayproject"},
+{urls:"turn:openrelay.metered.ca:443",username:"openrelayproject",credential:"openrelayproject"},
+{urls:"turn:openrelay.metered.ca:443?transport=tcp",username:"openrelayproject",credential:"openrelayproject"}
+]};
+function sendIce(rowId,c){chatCall("/api/call/ice",{method:"POST",body:{id:rowId,ice:JSON.stringify(c)}}).catch(function(){})}
+function flushIce(p){
+if(!p.rowId)return;
+var list=p.pending;p.pending=[];
+for(var i=0;i<list.length;i++)sendIce(p.rowId,list[i])}
 function peerFor(id,name){
 var p=peers[id];if(p)return p;
 var v=document.createElement("video");v.autoplay=true;v.playsInline=true;v.setAttribute("playsinline","");v.className="callv";
 if(ctx&&ctx.kind!=="video")v.style.display="none";
 grid.appendChild(v);
-var pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
-p=peers[id]={id:id,name:name,pc:pc,video:v,iceGot:0,rowId:null,offering:false};
+var pc=new RTCPeerConnection(ICE);
+p=peers[id]={id:id,name:name,pc:pc,video:v,iceGot:0,rowId:null,offering:false,pending:[]};
 pc.onicecandidate=function(e){
-if(e&&e.candidate&&p.rowId)chatCall("/api/call/ice",{method:"POST",body:{id:p.rowId,ice:JSON.stringify(e.candidate)}}).catch(function(){})};
+if(!e||!e.candidate)return;
+if(p.rowId)sendIce(p.rowId,e.candidate);else p.pending.push(e.candidate)};
 pc.ontrack=function(e){
 if(e.streams&&e.streams[0]&&v.srcObject!==e.streams[0]){v.srcObject=e.streams[0];play(v)}};
 pc.onconnectionstatechange=function(){
 if(pc.connectionState==="connected")status.textContent="Verbonden";
-else if(pc.connectionState==="failed")status.textContent="De verbinding is weg."};
+else if(pc.connectionState==="failed"){status.textContent="De verbinding lukt niet. Probeer opnieuw.";try{pc.restartIce()}catch(e){}}};
 if(localStream)localStream.getTracks().forEach(function(t){try{pc.addTrack(t,localStream)}catch(e){}});
 layout();return p}
 
@@ -99,14 +118,14 @@ p.pc.createOffer().then(function(o){return p.pc.setLocalDescription(o)}).then(fu
 var body={to:id,kind:ctx.kind,offer:JSON.stringify(p.pc.localDescription)};
 if(gid)body.gid=gid;
 return chatCall("/api/call/start",{method:"POST",body:body})}).then(function(j){
-p.rowId=j.id;p.offering=false}).catch(function(){p.offering=false})}
+p.rowId=j.id;p.offering=false;flushIce(p)}).catch(function(){p.offering=false})}
 
 function answerRow(r){
 var p=peerFor(r.other,r.name);
 if(p.rowId)return;
 p.rowId=r.id;
 p.pc.setRemoteDescription(JSON.parse(r.offer)).then(function(){return p.pc.createAnswer()}).then(function(a){return p.pc.setLocalDescription(a)}).then(function(){
-return chatCall("/api/call/accept",{method:"POST",body:{id:r.id,answer:JSON.stringify(p.pc.localDescription)}})}).catch(function(){})}
+return chatCall("/api/call/accept",{method:"POST",body:{id:r.id,answer:JSON.stringify(p.pc.localDescription)}})}).then(function(){flushIce(p)}).catch(function(){})}
 
 function startOne(kind,who){
 if(ctx||starting)return;
@@ -116,7 +135,7 @@ ctx={mode:"one",kind:kind,title:who.name,other:who.id,gid:""};
 openPanel(kind,who.name);
 getMedia(kind).then(function(s){
 localStream=s;localV.srcObject=s;play(localV);
-offerTo(who.id,who.name,"");pollStart()}).catch(function(e){
+offerTo(who.id,who.name,"");pollStart();starting=false}).catch(function(e){
 starting=false;status.textContent=failText(e);setTimeout(function(){if(!Object.keys(peers).length)closeAll()},4500)})})}
 
 function startGroup(kind,g){
@@ -141,7 +160,7 @@ getMedia(job.kind).then(function(s){
 localStream=s;localV.srcObject=s;play(localV);
 var p=peerFor(job.other,job.name);p.rowId=job.id;
 return p.pc.setRemoteDescription(JSON.parse(job.offer)).then(function(){return p.pc.createAnswer()}).then(function(a){return p.pc.setLocalDescription(a)}).then(function(){
-return chatCall("/api/call/accept",{method:"POST",body:{id:job.id,answer:JSON.stringify(p.pc.localDescription)}})})}).then(function(){
+return chatCall("/api/call/accept",{method:"POST",body:{id:job.id,answer:JSON.stringify(p.pc.localDescription)}})}).then(function(){flushIce(p)})}).then(function(){
 starting=false;pollStart()}).catch(function(e){
 starting=false;status.textContent=failText(e);setTimeout(hang,4500)})})}
 
@@ -238,4 +257,14 @@ panel.onclick=function(){Object.keys(peers).forEach(function(k){play(peers[k].vi
 setInterval(function(){
 if(chatOff()||!chatToken()||document.hidden||ctx)return;
 chatCall("/api/call/state").then(handle).catch(function(){})},4000);
+setInterval(function(){
+if(!ctx)return;
+var waiting=false,connected=0,needTap=false;
+for(var k in peers){var p=peers[k];
+if(p.pc.connectionState==="connected")connected++;
+if(!p.video.srcObject)waiting=true;
+if(p.video.dataset.needtap==="1")needTap=true}
+if(needTap)return;
+if(connected&&waiting)status.textContent="Verbonden. Wacht op het beeld van de ander…";
+},2500);
 })();
