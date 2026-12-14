@@ -109,8 +109,10 @@ function ready(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS gmessages (id TEXT PRIMARY KEY, gid TEXT NOT NULL, from_uid TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS greads (gid TEXT NOT NULL, uid TEXT NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (gid,uid))"),
       env.DB.prepare("CREATE INDEX IF NOT EXISTS gmsg_idx ON gmessages (gid, created)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS photos (id TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS calls (id TEXT PRIMARY KEY, a TEXT NOT NULL, b TEXT NOT NULL, kind TEXT NOT NULL, offer TEXT, answer TEXT, ice_a TEXT, ice_b TEXT, status TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)"),
     ]).then(async () => {
-      for (const sql of ["ALTER TABLE battles ADD COLUMN rnd INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN revealed INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN mode TEXT NOT NULL DEFAULT 'quiz'", "ALTER TABLE banswers ADD COLUMN at INTEGER NOT NULL DEFAULT 0", "ALTER TABLE banswers ADD COLUMN pts INTEGER NOT NULL DEFAULT 0"]) {
+      for (const sql of ["ALTER TABLE battles ADD COLUMN rnd INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN revealed INTEGER NOT NULL DEFAULT 0", "ALTER TABLE battles ADD COLUMN mode TEXT NOT NULL DEFAULT 'quiz'", "ALTER TABLE banswers ADD COLUMN at INTEGER NOT NULL DEFAULT 0", "ALTER TABLE banswers ADD COLUMN pts INTEGER NOT NULL DEFAULT 0", "ALTER TABLE messages ADD COLUMN photo TEXT", "ALTER TABLE gmessages ADD COLUMN photo TEXT"]) {
         try { await env.DB.prepare(sql).run(); } catch {}
       }
       try {
@@ -131,10 +133,10 @@ function ready(env) {
   }
   return schema;
 }
-async function readBody(request) {
+async function readBody(request, limit = 4000) {
   if (!(request.headers.get("content-type") || "").includes("application/json")) return null;
   const text = await request.text();
-  if (text.length > 4000) return null;
+  if (text.length > limit) return null;
   try {
     const value = JSON.parse(text);
     return value && typeof value === "object" && !Array.isArray(value) ? value : null;
@@ -399,29 +401,114 @@ async function groupChat(env, me, gid) {
   if (!member) return fail("not_member", 403);
   const group = await env.DB.prepare("SELECT id, name FROM groups WHERE id = ?").bind(gid).first();
   if (!group) return fail("not_found", 404);
-  const rows = await env.DB.prepare(
-    "SELECT m.from_uid, m.body, m.created, u.name FROM gmessages m JOIN users u ON u.id = m.from_uid WHERE m.gid = ? ORDER BY m.created DESC LIMIT 80"
-  ).bind(gid).all();
-  await env.DB.prepare("INSERT OR REPLACE INTO greads (gid, uid, last) VALUES (?,?,?)").bind(gid, me.id, Date.now()).run();
   const members = await env.DB.prepare(
     "SELECT u.id, u.name FROM gmembers m JOIN users u ON u.id = m.uid WHERE m.gid = ? ORDER BY u.name COLLATE NOCASE"
   ).bind(gid).all();
+  const readsRows = await env.DB.prepare("SELECT uid, last FROM greads WHERE gid = ?").bind(gid).all();
+  const reads = new Map((readsRows.results || []).map((r) => [r.uid, Number(r.last) || 0]));
+  const rows = await env.DB.prepare(
+    "SELECT m.from_uid, m.body, m.created, m.photo, u.name FROM gmessages m JOIN users u ON u.id = m.from_uid WHERE m.gid = ? ORDER BY m.created DESC LIMIT 80"
+  ).bind(gid).all();
+  await env.DB.prepare("INSERT OR REPLACE INTO greads (gid, uid, last) VALUES (?,?,?)").bind(gid, me.id, Date.now()).run();
+  const memberList = (members.results || []).map((r) => ({ id: r.id, name: r.name }));
   return json({
     id: group.id,
     name: group.name,
-    members: (members.results || []).map((r) => ({ id: r.id, name: r.name })),
-    messages: (rows.results || []).reverse().map((r) => ({ mine: r.from_uid === me.id, name: r.name, body: r.body, created: Number(r.created) || 0 })),
+    members: memberList,
+    messages: (rows.results || []).reverse().map((r) => {
+      const created = Number(r.created) || 0;
+      let seenBy = 0;
+      const seenNames = [];
+      if (r.from_uid === me.id) {
+        for (const member of memberList) if (member.id !== me.id && (reads.get(member.id) || 0) >= created) { seenBy++; seenNames.push(member.name); }
+      }
+      return { mine: r.from_uid === me.id, name: r.name, body: r.body, created, seenBy, seenNames, photo: r.photo || null };
+    }),
   });
 }
 async function groupSend(env, me, body) {
   const gid = typeof body.gid === "string" ? body.gid : "";
   const text = typeof body.body === "string" ? body.body.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, 500) : "";
-  if (!gid || !text) return fail("invalid");
+  const image = typeof body.image === "string" ? body.image : "";
+  if (!gid || (!text && !image)) return fail("invalid");
   const member = await env.DB.prepare("SELECT 1 AS ok FROM gmembers WHERE gid = ? AND uid = ?").bind(gid, me.id).first();
   if (!member) return fail("not_member", 403);
-  await env.DB.prepare("INSERT INTO gmessages (id, gid, from_uid, body, created) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(), gid, me.id, text, Date.now()).run();
+  let photo = null;
+  if (image) {
+    photo = await savePhoto(env, image);
+    if (photo === "bad") return fail("bad_image", 400);
+  }
+  await env.DB.prepare("INSERT INTO gmessages (id, gid, from_uid, body, created, photo) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(), gid, me.id, text, Date.now(), photo).run();
   await env.DB.prepare("INSERT OR REPLACE INTO greads (gid, uid, last) VALUES (?,?,?)").bind(gid, me.id, Date.now()).run();
   return json({ ok: true });
+}
+const CALL_TTL = 90 * 1000;
+async function callRow(env, me, id) {
+  if (!id) return null;
+  return (await env.DB.prepare("SELECT * FROM calls WHERE id = ? AND (a = ? OR b = ?)").bind(id, me.id, me.id).first()) || null;
+}
+async function callStart(env, me, body) {
+  const to = typeof body.to === "string" ? body.to : "";
+  const kind = body.kind === "video" ? "video" : "audio";
+  const offer = typeof body.offer === "string" ? body.offer.slice(0, 20000) : "";
+  if (!to || !offer) return fail("invalid");
+  if (!(await areFriends(env, me.id, to))) return fail("not_friend", 403);
+  const now = Date.now();
+  await env.DB.prepare("UPDATE calls SET status = 'end', updated = ? WHERE status <> 'end' AND (a = ? OR b = ? OR a = ? OR b = ?)").bind(now, me.id, me.id, to, to).run();
+  const id = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO calls (id, a, b, kind, offer, answer, ice_a, ice_b, status, created, updated) VALUES (?,?,?,?,?,NULL,'[]','[]','ring',?,?)").bind(id, me.id, to, kind, offer, now, now).run();
+  return json({ id, name: me.name });
+}
+async function callAccept(env, me, body) {
+  const row = await callRow(env, me, typeof body.id === "string" ? body.id : "");
+  if (!row || row.b !== me.id) return fail("not_found", 404);
+  if (row.status !== "ring") return json({ ok: true });
+  const answer = typeof body.answer === "string" ? body.answer.slice(0, 20000) : "";
+  if (!answer) return fail("invalid");
+  await env.DB.prepare("UPDATE calls SET answer = ?, status = 'live', updated = ? WHERE id = ?").bind(answer, Date.now(), row.id).run();
+  return json({ ok: true });
+}
+async function callIce(env, me, body) {
+  const row = await callRow(env, me, typeof body.id === "string" ? body.id : "");
+  if (!row) return fail("not_found", 404);
+  const ice = typeof body.ice === "string" ? body.ice.slice(0, 4000) : "";
+  if (!ice) return fail("invalid");
+  const col = row.a === me.id ? "ice_a" : "ice_b";
+  let list = [];
+  try { list = JSON.parse(row[col] || "[]"); } catch { list = []; }
+  if (!Array.isArray(list)) list = [];
+  if (list.length > 80) return json({ ok: true });
+  list.push(ice);
+  await env.DB.prepare("UPDATE calls SET " + col + " = ?, updated = ? WHERE id = ?").bind(JSON.stringify(list), Date.now(), row.id).run();
+  return json({ ok: true });
+}
+async function callHang(env, me, body) {
+  const row = await callRow(env, me, typeof body.id === "string" ? body.id : "");
+  if (!row) return json({ ok: true });
+  await env.DB.prepare("UPDATE calls SET status = 'end', updated = ? WHERE id = ?").bind(Date.now(), row.id).run();
+  return json({ ok: true });
+}
+async function callGet(env, me) {
+  const now = Date.now();
+  const row = await env.DB.prepare("SELECT c.*, u.name AS from_name FROM calls c JOIN users u ON u.id = c.a WHERE (c.a = ? OR c.b = ?) AND c.status <> 'end' AND c.updated > ? ORDER BY c.created DESC LIMIT 1").bind(me.id, me.id, now - CALL_TTL).first();
+  if (!row) return json({ call: null });
+  await env.DB.prepare("UPDATE calls SET updated = ? WHERE id = ?").bind(now, row.id).run();
+  const mine = row.a === me.id;
+  let ice = [];
+  try { ice = JSON.parse((mine ? row.ice_b : row.ice_a) || "[]"); } catch { ice = []; }
+  return json({
+    call: {
+      id: row.id,
+      kind: row.kind,
+      status: row.status,
+      incoming: !mine && row.status === "ring",
+      name: row.from_name,
+      mine,
+      offer: mine ? null : row.offer,
+      answer: mine ? row.answer : null,
+      ice: Array.isArray(ice) ? ice : [],
+    },
+  });
 }
 async function socialState(env, me) {
   const friends = await env.DB.prepare(
@@ -476,22 +563,96 @@ async function socialReply(env, me, body) {
   }
   return json({ ok: true });
 }
+async function savePhoto(env, image) {
+  if (typeof image !== "string" || !image) return null;
+  if (image.indexOf("data:image/") !== 0 || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(image) || image.length > 400000) return "bad";
+  const id = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO photos (id, data, created) VALUES (?,?,?)").bind(id, image, Date.now()).run();
+  return id;
+}
+async function socialPhoto(env, id) {
+  if (!id) return fail("invalid");
+  const row = await env.DB.prepare("SELECT data FROM photos WHERE id = ?").bind(id).first();
+  if (!row) return fail("not_found", 404);
+  const m = String(row.data).match(/^data:(image\/[a-z+]+);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return fail("invalid", 500);
+  const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
+  return new Response(bytes, { headers: { "content-type": m[1], "cache-control": "private, max-age=3600" } });
+}
 async function socialSend(env, me, body) {
   const to = typeof body.to === "string" ? body.to : "";
   const text = typeof body.body === "string" ? body.body.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, 500) : "";
-  if (!to || !text) return fail("invalid");
+  const image = typeof body.image === "string" ? body.image : "";
+  if (!to || (!text && !image)) return fail("invalid");
   if (!(await areFriends(env, me.id, to))) return fail("not_friend", 403);
-  await env.DB.prepare("INSERT INTO messages (id, pair, from_uid, body, created, seen) VALUES (?,?,?,?,?,0)")
-    .bind(crypto.randomUUID(), pairOf(me.id, to), me.id, text, Date.now()).run();
+  let photo = null;
+  if (image) {
+    photo = await savePhoto(env, image);
+    if (photo === "bad") return fail("bad_image", 400);
+  }
+  await env.DB.prepare("INSERT INTO messages (id, pair, from_uid, body, created, seen, photo) VALUES (?,?,?,?,?,0,?)")
+    .bind(crypto.randomUUID(), pairOf(me.id, to), me.id, text, Date.now(), photo).run();
+  return json({ ok: true });
+}
+async function socialClear(env, me, body) {
+  const withId = typeof body.with === "string" ? body.with : "";
+  if (!withId || !(await areFriends(env, me.id, withId))) return fail("not_friend", 403);
+  await env.DB.prepare("DELETE FROM messages WHERE pair = ?").bind(pairOf(me.id, withId)).run();
+  return json({ ok: true });
+}
+async function publicChat(env, me) {
+  const rows = await env.DB.prepare("SELECT m.from_uid, m.body, m.created, m.photo, u.name FROM gmessages m JOIN users u ON u.id = m.from_uid WHERE m.gid = 'public' ORDER BY m.created DESC LIMIT 80").all();
+  return json({
+    messages: (rows.results || []).reverse().map((r) => ({ mine: r.from_uid === me.id, name: r.name, body: r.body, created: Number(r.created) || 0, photo: r.photo || null })),
+  });
+}
+async function publicSend(env, me, body) {
+  const text = typeof body.body === "string" ? body.body.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, 500) : "";
+  const image = typeof body.image === "string" ? body.image : "";
+  if (!text && !image) return fail("invalid");
+  let photo = null;
+  if (image) {
+    photo = await savePhoto(env, image);
+    if (photo === "bad") return fail("bad_image", 400);
+  }
+  await env.DB.prepare("INSERT INTO gmessages (id, gid, from_uid, body, created, photo) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(), "public", me.id, text, Date.now(), photo).run();
+  return json({ ok: true });
+}
+async function groupClear(env, me, body) {
+  const gid = typeof body.gid === "string" ? body.gid : "";
+  if (!gid) return fail("invalid");
+  const member = await env.DB.prepare("SELECT 1 AS ok FROM gmembers WHERE gid = ? AND uid = ?").bind(gid, me.id).first();
+  if (!member) return fail("not_member", 403);
+  await env.DB.prepare("DELETE FROM gmessages WHERE gid = ?").bind(gid).run();
+  await env.DB.prepare("DELETE FROM greads WHERE gid = ?").bind(gid).run();
+  await env.DB.prepare("INSERT OR REPLACE INTO greads (gid, uid, last) VALUES (?,?,?)").bind(gid, me.id, Date.now()).run();
+  return json({ ok: true });
+}
+async function groupLeave(env, me, body) {
+  const gid = typeof body.gid === "string" ? body.gid : "";
+  if (!gid) return fail("invalid");
+  const member = await env.DB.prepare("SELECT 1 AS ok FROM gmembers WHERE gid = ? AND uid = ?").bind(gid, me.id).first();
+  if (!member) return fail("not_member", 403);
+  await env.DB.prepare("DELETE FROM gmembers WHERE gid = ? AND uid = ?").bind(gid, me.id).run();
+  await env.DB.prepare("DELETE FROM greads WHERE gid = ? AND uid = ?").bind(gid, me.id).run();
+  const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM gmembers WHERE gid = ?").bind(gid).first();
+  if (!left || Number(left.n) === 0) {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM gmessages WHERE gid = ?").bind(gid),
+      env.DB.prepare("DELETE FROM greads WHERE gid = ?").bind(gid),
+      env.DB.prepare("DELETE FROM groups WHERE id = ?").bind(gid),
+    ]);
+  }
   return json({ ok: true });
 }
 async function socialChat(env, me, withId) {
   if (!withId || !(await areFriends(env, me.id, withId))) return fail("not_friend", 403);
   const pair = pairOf(me.id, withId);
-  const rows = await env.DB.prepare("SELECT from_uid, body, created FROM messages WHERE pair = ? ORDER BY created DESC LIMIT 60").bind(pair).all();
+  const rows = await env.DB.prepare("SELECT from_uid, body, created, seen, photo FROM messages WHERE pair = ? ORDER BY created DESC LIMIT 60").bind(pair).all();
   await env.DB.prepare("UPDATE messages SET seen = 1 WHERE pair = ? AND from_uid <> ? AND seen = 0").bind(pair, me.id).run();
-  const messages = (rows.results || []).reverse().map((r) => ({ mine: r.from_uid === me.id, body: r.body, created: Number(r.created) || 0 }));
-  return json({ messages });
+  const messages = (rows.results || []).reverse().map((r) => ({ mine: r.from_uid === me.id, body: r.body, created: Number(r.created) || 0, seen: Number(r.seen) === 1, photo: r.photo || null }));
+  const other = await env.DB.prepare("SELECT name FROM users WHERE id = ?").bind(withId).first();
+  return json({ messages, name: other ? other.name : "" });
 }
 async function register(env, body) {
   const name = cleanName(body.name);
@@ -529,10 +690,33 @@ async function logout(env, body) {
 async function api(request, env) {
   const url = new URL(request.url);
   const isAuth = url.pathname.startsWith("/api/auth/");
-  const isSocial = url.pathname.startsWith("/api/social/") || url.pathname.startsWith("/api/group/");
+  const isPub = url.pathname.startsWith("/api/public/");
+  const isSocial = url.pathname.startsWith("/api/social/") || url.pathname.startsWith("/api/group/") || isPub;
   const isGroup = url.pathname.startsWith("/api/group/");
+  const isCall = url.pathname.startsWith("/api/call/");
   const isState = url.pathname === "/api/battle/state";
-  if (!isState && !isAuth && !isSocial && !url.pathname.startsWith("/api/battle/")) return null;
+  if (!isState && !isAuth && !isSocial && !isCall && !url.pathname.startsWith("/api/battle/")) return null;
+  if (isCall) {
+    if (request.method === "POST") {
+      const origin = request.headers.get("origin");
+      if (origin && origin !== url.origin) return fail("origin", 403);
+    }
+    await ready(env);
+    const me = await socialUser(env, request);
+    if (!me) return fail("login", 401);
+    if (request.method === "GET") {
+      if (url.pathname === "/api/call/state") return callGet(env, me);
+      return fail("not_found", 404);
+    }
+    if (request.method !== "POST") return fail("method", 405);
+    const cbody = await readBody(request, 60000);
+    if (!cbody) return fail("invalid");
+    if (url.pathname === "/api/call/start") return callStart(env, me, cbody);
+    if (url.pathname === "/api/call/accept") return callAccept(env, me, cbody);
+    if (url.pathname === "/api/call/ice") return callIce(env, me, cbody);
+    if (url.pathname === "/api/call/end") return callHang(env, me, cbody);
+    return fail("not_found", 404);
+  }
   if (isSocial) {
     if (request.method === "POST") {
       const origin = request.headers.get("origin");
@@ -541,30 +725,45 @@ async function api(request, env) {
     await ready(env);
     const me = await socialUser(env, request);
     if (!me) return fail("login", 401);
+    if (isPub) {
+      if (request.method === "GET") {
+        if (url.pathname === "/api/public/chat") return publicChat(env, me);
+        return fail("not_found", 404);
+      }
+      if (request.method !== "POST") return fail("method", 405);
+      const pbody = await readBody(request, 600000);
+      if (!pbody) return fail("invalid");
+      if (url.pathname === "/api/public/send") return publicSend(env, me, pbody);
+      return fail("not_found", 404);
+    }
     if (isGroup) {
       if (request.method === "GET") {
         if (url.pathname === "/api/group/chat") return groupChat(env, me, url.searchParams.get("gid") || "");
         return fail("not_found", 404);
       }
       if (request.method !== "POST") return fail("method", 405);
-      const gbody = await readBody(request);
+      const gbody = await readBody(request, 600000);
       if (!gbody) return fail("invalid");
       if (url.pathname === "/api/group/create") return groupCreate(env, me, gbody);
       if (url.pathname === "/api/group/add") return groupAdd(env, me, gbody);
       if (url.pathname === "/api/group/send") return groupSend(env, me, gbody);
+      if (url.pathname === "/api/group/leave") return groupLeave(env, me, gbody);
+      if (url.pathname === "/api/group/clear") return groupClear(env, me, gbody);
       return fail("not_found", 404);
     }
     if (request.method === "GET") {
       if (url.pathname === "/api/social/state") return socialState(env, me);
       if (url.pathname === "/api/social/chat") return socialChat(env, me, url.searchParams.get("with") || "");
+      if (url.pathname === "/api/social/photo") return socialPhoto(env, url.searchParams.get("id") || "");
       return fail("not_found", 404);
     }
     if (request.method !== "POST") return fail("method", 405);
-    const sbody = await readBody(request);
+    const sbody = await readBody(request, 600000);
     if (!sbody) return fail("invalid");
     if (url.pathname === "/api/social/ask") return socialAsk(env, me, sbody);
     if (url.pathname === "/api/social/reply") return socialReply(env, me, sbody);
     if (url.pathname === "/api/social/send") return socialSend(env, me, sbody);
+    if (url.pathname === "/api/social/clear") return socialClear(env, me, sbody);
     return fail("not_found", 404);
   }
   if (isAuth) {
@@ -620,7 +819,7 @@ export default {
         },
       });
     }
-    if (url.pathname.startsWith("/api/battle/") || url.pathname.startsWith("/api/auth/") || url.pathname.startsWith("/api/social/") || url.pathname.startsWith("/api/group/")) {
+    if (url.pathname.startsWith("/api/battle/") || url.pathname.startsWith("/api/auth/") || url.pathname.startsWith("/api/social/") || url.pathname.startsWith("/api/group/") || url.pathname.startsWith("/api/public/") || url.pathname.startsWith("/api/call/")) {
       try {
         const response = await api(request, env);
         if (response) return response;
