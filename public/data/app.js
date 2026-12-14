@@ -443,6 +443,7 @@ rs.onclick=function(){saved=null;try{localStorage.removeItem(COLKEY)}catch(e){}a
 
 var chatSel=null,chatG=null,chatTimer=null,chatFriends=[],chatDot=null,chatBootRefresh=null,lastUnread=null,toastTimer=null,chatBadge=null,chatBadgeCount=null,chatBadgeTxt=null;
 function chatToken(){try{return localStorage.getItem("oefen-token")||""}catch(e){return ""}}
+function chatOff(){try{return localStorage.getItem("oefen-chatoff")==="1"}catch(e){return false}}
 function chatCall(path,opt){
 var t=chatToken();opt=opt||{};opt.headers=opt.headers||{};
 if(t)opt.headers.Authorization="Bearer "+t;
@@ -470,6 +471,20 @@ if(chatB&&chatP&&chatBody){
 chatDot=$("chatdot");
 chatBadge=$("chatbadge");chatBadgeCount=$("chatbadgecount");chatBadgeTxt=$("chatbadgetxt");
 if(chatBadge)chatBadge.onclick=function(){chatOpen()};
+var chatOffB=$("chatoff");
+function chatOffSync(){
+if(!chatOffB)return;
+var off=chatOff();
+chatOffB.textContent=off?"Chat uit":"Chat aan";
+chatOffB.setAttribute("aria-pressed",off?"true":"false");
+chatOffB.title=off?"De chat staat uit. Druk om hem aan te zetten.":"De chat staat aan. Druk om hem uit te zetten."}
+if(chatOffB){chatOffB.onclick=function(){
+var off=!chatOff();
+try{localStorage.setItem("oefen-chatoff",off?"1":"0")}catch(e){}
+if(off){chatClose();chatToastHide();if(chatBadge)chatBadge.hidden=true;if(chatDot)chatDot.hidden=true;lastUnread=0}
+else{lastUnread=null;chatRefresh()}
+chatOffSync()};
+chatOffSync();if(chatOff()&&chatBadge)chatBadge.hidden=true}
 chatList=el("div","");chatList.id="chatlist";
 chatFriendInput=el("input","inp");chatFriendInput.placeholder="Naam van je vriend";chatFriendInput.maxLength=20;chatFriendInput.setAttribute("aria-label","Naam van je vriend");
 chatFriendB=el("button","btn","Voeg toe");
@@ -546,19 +561,20 @@ var chatCloseB=$("chatclose");if(chatCloseB)chatCloseB.onclick=chatClose;
 var toastEl=$("toast");
 if(toastEl)toastEl.onclick=function(){chatToastHide();if(chatP.hidden)chatOpen()};
 back.onclick=function(){chatSel=null;chatPub=false;chatView.hidden=true;chatList.hidden=false;chatErr.hidden=true;chatRefresh()};
-chatB.onclick=function(){if(chatP.hidden)chatOpen();else chatClose()};
+chatB.onclick=function(){if(chatOff())return;if(chatP.hidden)chatOpen();else chatClose()};
 chatFriendB.onclick=chatAsk;
 chatFriendInput.onkeydown=function(e){if(e.key==="Enter")chatAsk()};
 chatSendB.onclick=chatSend;
 chatInput.onkeydown=function(e){if(e.key==="Enter")chatSend()};
-function chatOpen(){chatP.hidden=false;chatB.setAttribute("aria-expanded","true");chatSel=null;chatG=null;chatPub=false;chatView.hidden=true;chatNewView.hidden=true;chatList.hidden=false;chatAddRow.hidden=true;chatErr.hidden=true;if(delModal)delModal.hidden=true;chatRefresh();chatPoll();setTimeout(function(){chatFriendInput.focus()},0)}
+function chatOpen(){if(chatOff())return;chatP.hidden=false;chatB.setAttribute("aria-expanded","true");chatSel=null;chatG=null;chatPub=false;chatView.hidden=true;chatNewView.hidden=true;chatList.hidden=false;chatAddRow.hidden=true;chatErr.hidden=true;if(delModal)delModal.hidden=true;chatRefresh();chatPoll();setTimeout(function(){chatFriendInput.focus()},0)}
 function chatClose(){chatP.hidden=true;chatB.setAttribute("aria-expanded","false");stopCam();chatStop();if(delModal)delModal.hidden=true}
 function chatStop(){if(chatTimer){clearInterval(chatTimer);chatTimer=null}}
-function chatPoll(){chatStop();chatTimer=setInterval(function(){if(chatP.hidden||document.hidden)return;if(chatSel||chatPub)chatLoad();else chatRefresh()},4000)}
-function chatToast(t){var e=$("toast");if(!e)return;e.textContent=t;e.hidden=false;if(toastTimer)clearTimeout(toastTimer);toastTimer=setTimeout(function(){e.hidden=true},2000)}
+function chatPoll(){chatStop();if(chatOff())return;chatTimer=setInterval(function(){if(chatP.hidden||document.hidden||chatOff())return;if(chatSel||chatPub)chatLoad();else chatRefresh()},4000)}
+function chatToast(t){if(chatOff())return;var e=$("toast");if(!e)return;e.textContent=t;e.hidden=false;if(toastTimer)clearTimeout(toastTimer);toastTimer=setTimeout(function(){e.hidden=true},2000)}
 function chatToastHide(){var e=$("toast");if(e)e.hidden=true;if(toastTimer){clearTimeout(toastTimer);toastTimer=null}}
 function setDot(n){
 n=Math.max(0,Number(n)||0);
+if(chatOff())n=0;
 var first=lastUnread===null;
 if(chatDot){chatDot.textContent=String(n);chatDot.hidden=!n}
 if(chatBadge&&chatBadgeCount&&chatBadgeTxt){chatBadgeCount.textContent=String(n);chatBadgeTxt.textContent=n===1?"nieuw bericht":"nieuwe berichten";chatBadge.hidden=!(n&&chatP&&chatP.hidden);chatBadge.setAttribute("aria-label",n===1?"1 nieuw bericht in de chat":n+" nieuwe berichten in de chat")}
@@ -566,6 +582,7 @@ if(!first&&n>lastUnread&&chatP&&chatP.hidden)chatToast(n>1?n+" nieuwe berichten 
 lastUnread=n}
 function chatFlash(t){chatMsg.textContent=t;chatMsg.hidden=false}
 function chatRefresh(){
+if(chatOff()){setDot(0);return}
 if(!chatToken()){setDot(0);chatFriendsBox.innerHTML="";chatReq.innerHTML="";chatSent.textContent="";chatFlash("Log in om te chatten.");return}
 chatCall("/api/social/state").then(function(j){
 chatFriends=j.friends||[];
@@ -735,7 +752,7 @@ var body=chatPub?{body:v}:chatG?{gid:chatG.id,body:v}:{to:chatSel.id,body:v};
 if(img)body.image=img;
 var req=chatPub?chatCall("/api/public/send",{method:"POST",body:body}):chatG?chatCall("/api/group/send",{method:"POST",body:body}):chatCall("/api/social/send",{method:"POST",body:body});
 req.then(function(){chatInput.value="";chatSendB.disabled=false;clearPhoto();chatStick=true;chatLoad()}).catch(function(e){chatSendB.disabled=false;chatErr.textContent=e.code==="bad_image"?"De foto is te groot. Kies een kleinere foto.":(e.code==="not_friend"||e.code==="not_member")?"Je zit niet meer in deze chat.":"Bericht niet verstuurd. Probeer opnieuw.";chatErr.hidden=false})}
-setInterval(function(){if(!chatToken()||document.hidden)return;chatCall("/api/social/state").then(function(j){setDot((j.friends||[]).reduce(function(a,f){return a+(f.unread||0)},0)+(j.requests||[]).length+(j.groups||[]).reduce(function(a,g){return a+(g.unread||0)},0))}).catch(function(){})},20000);
+setInterval(function(){if(chatOff()||!chatToken()||document.hidden)return;chatCall("/api/social/state").then(function(j){setDot((j.friends||[]).reduce(function(a,f){return a+(f.unread||0)},0)+(j.requests||[]).length+(j.groups||[]).reduce(function(a,g){return a+(g.unread||0)},0))}).catch(function(){})},20000);
 chatBootRefresh=chatRefresh;
 }
 var BUILD=(function(){var s=document.querySelector('script[src*="data/app.js"]');var m=s&&s.src.match(/[?&]v=([0-9]+)/);return m?m[1]:"0"})();
