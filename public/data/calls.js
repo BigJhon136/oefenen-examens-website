@@ -171,8 +171,12 @@ popEl.hidden=false}
 function showPopGroup(g){
 if(dismissed[g.gid])return;
 popJob={type:"group",gid:g.gid,kind:g.kind,name:g.name||"de groep",host:g.host,hostName:g.hostName};
+if(g.gid==="public"){
+popTitle.textContent=(g.hostName||"Iemand")+" belt in de publieke chat";
+popSub.textContent="Public chat · "+(g.kind==="video"?"Videobellen":"Bellen")
+}else{
 popTitle.textContent=(g.hostName||"Iemand")+" belt de groep";
-popSub.textContent=(g.name?g.name+" · ":"")+(g.kind==="video"?"Videobellen":"Bellen");
+popSub.textContent=(g.name?g.name+" · ":"")+(g.kind==="video"?"Videobellen":"Bellen")}
 popEl.hidden=false}
 
 function handle(j){
@@ -184,6 +188,7 @@ for(i=0;i<groups.length;i++){g=groups[i];if(!g.joined&&g.status==="ring"&&g.host
 if(one&&!chatOff())showPopOne(one);
 else if(ginc&&!chatOff())showPopGroup(ginc);
 else {popEl.hidden=true;popJob=null}
+for(var d in dismissed){var live=false;for(i=0;i<groups.length;i++)if(groups[i].gid===d)live=true;if(!live)delete dismissed[d]}
 return}
 calls.forEach(function(r){
 var p;
@@ -215,7 +220,8 @@ function pollOnce(){if(!chatToken())return;chatCall("/api/call/state").then(hand
 function startCall(kind){
 if(ctx||starting)return;
 if(window.chatSel)startOne(kind,window.chatSel);
-else if(window.chatG)startGroup(kind,window.chatG)}
+else if(window.chatG)startGroup(kind,window.chatG);
+else if(window.chatPub)startGroup(kind,{id:"public",name:"Public chat"})}
 
 btnA.onclick=function(){startCall("audio")};
 btnV.onclick=function(){startCall("video")};

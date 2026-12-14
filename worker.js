@@ -456,6 +456,7 @@ async function groupSend(env, me, body) {
 }
 const CALL_TTL = 90 * 1000;
 async function groupMember(env, gid, uid) {
+  if (gid === "public") return !!(await env.DB.prepare("SELECT 1 AS ok FROM users WHERE id = ?").bind(uid).first());
   return !!(await env.DB.prepare("SELECT 1 AS ok FROM gmembers WHERE gid = ? AND uid = ?").bind(gid, uid).first());
 }
 async function callRow(env, me, id) {
@@ -533,7 +534,7 @@ async function callGet(env, me) {
       ice: Array.isArray(ice) ? ice : [],
     });
   }
-  const grows = await env.DB.prepare("SELECT c.gid, c.kind, c.host, c.status, g.name AS gname, u.name AS host_name, (SELECT COUNT(*) FROM gcall_members x WHERE x.gid = c.gid) AS n, (SELECT 1 FROM gcall_members x WHERE x.gid = c.gid AND x.uid = ?) AS joined FROM gcalls c JOIN groups g ON g.id = c.gid JOIN users u ON u.id = c.host WHERE c.status <> 'end' AND c.updated > ? AND EXISTS (SELECT 1 FROM gmembers m WHERE m.gid = c.gid AND m.uid = ?)").bind(me.id, now - 60000, me.id).all();
+  const grows = await env.DB.prepare("SELECT c.gid, c.kind, c.host, c.status, COALESCE(g.name, 'Public chat') AS gname, u.name AS host_name, (SELECT COUNT(*) FROM gcall_members x WHERE x.gid = c.gid) AS n, (SELECT 1 FROM gcall_members x WHERE x.gid = c.gid AND x.uid = ?) AS joined FROM gcalls c LEFT JOIN groups g ON g.id = c.gid JOIN users u ON u.id = c.host WHERE c.status <> 'end' AND c.updated > ? AND (c.gid = 'public' OR EXISTS (SELECT 1 FROM gmembers m WHERE m.gid = c.gid AND m.uid = ?))").bind(me.id, now - 60000, me.id).all();
   const groups = [];
   for (const g of grows.results || []) {
     await env.DB.prepare("UPDATE gcalls SET updated = ? WHERE gid = ?").bind(now, g.gid).run();
